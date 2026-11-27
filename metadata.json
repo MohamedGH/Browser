@@ -1,0 +1,6 @@
+{
+  "name": "Runtime Atlas",
+  "description": "Interactive engine-level visualizer explaining how browsers, JavaScript internals, keywords, the event loop, Promises, async/await, Web Workers, and WebRTC work under the hood.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
