@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { EVENT_LOOP_PRESETS } from '../data/eventLoopPresets';
 import { LoopPhase, QueueItem, StackFrame } from '../types/engine';
+import { PromiseAsyncLab } from './PromiseAsyncLab';
 
 const PHASE_LABELS: Record<LoopPhase, { title: string; color: string }> = {
   idle: { title: 'Idle', color: 'text-slate-600' },
@@ -20,8 +21,12 @@ const PHASE_LABELS: Record<LoopPhase, { title: string; color: string }> = {
   'pick-macrotask': { title: 'Dequeueing 1 Macrotask', color: 'text-amber-700' }
 };
 
-export const EventLoopLab: React.FC = () => {
-  const [mode, setMode] = useState<'guided' | 'sandbox'>('guided');
+interface EventLoopLabProps {
+  initialView?: 'guided' | 'promises' | 'sandbox';
+}
+
+export const EventLoopLab: React.FC<EventLoopLabProps> = ({ initialView = 'guided' }) => {
+  const [mode, setMode] = useState<'guided' | 'promises' | 'sandbox'>(initialView);
   const [presetId, setPresetId] = useState<string>(EVENT_LOOP_PRESETS[0].id);
   const [stepIdx, setStepIdx] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -146,7 +151,7 @@ export const EventLoopLab: React.FC = () => {
           </h1>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start">
+        <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start overflow-x-auto">
           <button
             type="button"
             onClick={() => {
@@ -165,6 +170,20 @@ export const EventLoopLab: React.FC = () => {
             type="button"
             onClick={() => {
               setIsPlaying(false);
+              setMode('promises');
+            }}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              mode === 'promises'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Promises &amp; async/await
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setIsPlaying(false);
               setMode('sandbox');
             }}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -178,7 +197,9 @@ export const EventLoopLab: React.FC = () => {
         </div>
       </div>
 
-      {mode === 'guided' ? (
+      {mode === 'promises' ? (
+        <PromiseAsyncLab />
+      ) : mode === 'guided' ? (
         <div className="space-y-4">
           {/* Preset selector */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

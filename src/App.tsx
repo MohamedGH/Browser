@@ -10,6 +10,7 @@ import { KeywordAtlasModal } from './components/KeywordAtlasModal';
 
 export default function App() {
   const [activeModule, setActiveModule] = useState<ModuleId>('browser');
+  const [eventLoopView, setEventLoopView] = useState<'guided' | 'promises' | 'sandbox'>('promises');
   const [atlasOpen, setAtlasOpen] = useState<boolean>(false);
 
   return (
@@ -23,7 +24,9 @@ export default function App() {
       <main className="flex-1 w-full max-w-[1380px] mx-auto px-6 py-8">
         {activeModule === 'browser' && <BrowserPipelineLab />}
         {activeModule === 'js-engine' && <JsEngineLab />}
-        {activeModule === 'event-loop' && <EventLoopLab />}
+        {activeModule === 'event-loop' && (
+          <EventLoopLab key={eventLoopView} initialView={eventLoopView} />
+        )}
         {activeModule === 'web-workers' && <WebWorkerLab />}
         {activeModule === 'webrtc' && <WebRtcLab />}
       </main>
@@ -48,7 +51,20 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveModule('event-loop')}
+              onClick={() => {
+                setEventLoopView('promises');
+                setActiveModule('event-loop');
+              }}
+              className="hover:text-slate-900 cursor-pointer"
+            >
+              Promises &amp; async/await
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEventLoopView('guided');
+                setActiveModule('event-loop');
+              }}
               className="hover:text-slate-900 cursor-pointer"
             >
               Event Loop
