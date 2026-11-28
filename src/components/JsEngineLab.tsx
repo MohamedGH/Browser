@@ -10,8 +10,9 @@ import {
   Layers
 } from 'lucide-react';
 import { JS_MECHANISM_SCENARIOS } from '../data/jsKeywordsData';
+import { StackHeapRegisterLab } from './StackHeapRegisterLab';
 
-type EngineTab = 'keywords' | 'jit' | 'gc';
+type EngineTab = 'shr' | 'keywords' | 'jit' | 'gc';
 
 interface GcNode {
   id: string;
@@ -22,7 +23,7 @@ interface GcNode {
 }
 
 export const JsEngineLab: React.FC = () => {
-  const [tab, setTab] = useState<EngineTab>('keywords');
+  const [tab, setTab] = useState<EngineTab>('shr');
 
   // Tab 1: Keywords & Execution Contexts
   const [scenarioId, setScenarioId] = useState<string>(JS_MECHANISM_SCENARIOS[0].id);
@@ -100,6 +101,17 @@ export const JsEngineLab: React.FC = () => {
         <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start overflow-x-auto">
           <button
             type="button"
+            onClick={() => setTab('shr')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              tab === 'shr'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Stack, Heap &amp; Registers
+          </button>
+          <button
+            type="button"
             onClick={() => setTab('keywords')}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               tab === 'keywords'
@@ -129,10 +141,13 @@ export const JsEngineLab: React.FC = () => {
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Heap &amp; Mark-Sweep GC
+            Mark-Sweep GC
           </button>
         </div>
       </div>
+
+      {/* TAB 0: STACK, HEAP & REGISTERS */}
+      {tab === 'shr' && <StackHeapRegisterLab />}
 
       {/* TAB 1: KEYWORDS & EXECUTION CONTEXT DEBUGGER */}
       {tab === 'keywords' && (

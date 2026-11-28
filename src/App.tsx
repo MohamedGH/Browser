@@ -9,7 +9,7 @@ import { WebRtcLab } from './components/WebRtcLab';
 import { KeywordAtlasModal } from './components/KeywordAtlasModal';
 
 export default function App() {
-  const [activeModule, setActiveModule] = useState<ModuleId>('browser');
+  const [activeModule, setActiveModule] = useState<ModuleId>('js-engine');
   const [eventLoopView, setEventLoopView] = useState<'guided' | 'promises' | 'sandbox'>('promises');
   const [atlasOpen, setAtlasOpen] = useState<boolean>(false);
 
