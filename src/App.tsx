@@ -13,11 +13,19 @@ export default function App() {
   const [eventLoopView, setEventLoopView] = useState<'guided' | 'promises' | 'sandbox'>('promises');
   const [atlasOpen, setAtlasOpen] = useState<boolean>(false);
 
+  const navigateModule = (id: ModuleId) => {
+    setActiveModule(id);
+    const prefersReduced =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: prefersReduced ? 'auto' : 'smooth' });
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
       <Header
         activeModule={activeModule}
-        onSelectModule={setActiveModule}
+        onSelectModule={navigateModule}
         onOpenAtlas={() => setAtlasOpen(true)}
       />
 
@@ -37,14 +45,14 @@ export default function App() {
           <div className="flex items-center gap-4">
             <button
               type="button"
-              onClick={() => setActiveModule('browser')}
+              onClick={() => navigateModule('browser')}
               className="hover:text-slate-900 cursor-pointer"
             >
               Rendering Pipeline
             </button>
             <button
               type="button"
-              onClick={() => setActiveModule('js-engine')}
+              onClick={() => navigateModule('js-engine')}
               className="hover:text-slate-900 cursor-pointer"
             >
               V8 &amp; ES6 Concepts
@@ -53,7 +61,7 @@ export default function App() {
               type="button"
               onClick={() => {
                 setEventLoopView('promises');
-                setActiveModule('event-loop');
+                navigateModule('event-loop');
               }}
               className="hover:text-slate-900 cursor-pointer"
             >
@@ -63,7 +71,7 @@ export default function App() {
               type="button"
               onClick={() => {
                 setEventLoopView('guided');
-                setActiveModule('event-loop');
+                navigateModule('event-loop');
               }}
               className="hover:text-slate-900 cursor-pointer"
             >
@@ -71,14 +79,14 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveModule('web-workers')}
+              onClick={() => navigateModule('web-workers')}
               className="hover:text-slate-900 cursor-pointer"
             >
               Workers
             </button>
             <button
               type="button"
-              onClick={() => setActiveModule('webrtc')}
+              onClick={() => navigateModule('webrtc')}
               className="hover:text-slate-900 cursor-pointer"
             >
               WebRTC

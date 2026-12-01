@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ChevronRight,
   ChevronLeft,
@@ -13,6 +13,7 @@ import { JS_MECHANISM_SCENARIOS } from '../data/jsKeywordsData';
 import { StackHeapRegisterLab } from './StackHeapRegisterLab';
 import { Es6Lab } from './Es6Lab';
 import { Es5Lab } from './Es5Lab';
+import { scrollToStage } from '../utils/scrollIntoStage';
 
 type EngineTab = 'es5' | 'es6' | 'shr' | 'keywords' | 'jit' | 'gc';
 
@@ -26,6 +27,8 @@ interface GcNode {
 
 export const JsEngineLab: React.FC = () => {
   const [tab, setTab] = useState<EngineTab>('es5');
+  const stageRef = useRef<HTMLDivElement>(null);
+  const scenarioStageRef = useRef<HTMLDivElement>(null);
 
   // Tab 1: Keywords & Execution Contexts
   const [scenarioId, setScenarioId] = useState<string>(JS_MECHANISM_SCENARIOS[0].id);
@@ -85,6 +88,12 @@ export const JsEngineLab: React.FC = () => {
   const handleSelectScenario = (id: string) => {
     setScenarioId(id);
     setStepIdx(0);
+    requestAnimationFrame(() => scrollToStage(scenarioStageRef.current));
+  };
+
+  const handleSelectTab = (next: EngineTab) => {
+    setTab(next);
+    requestAnimationFrame(() => scrollToStage(stageRef.current));
   };
 
   return (
@@ -100,10 +109,10 @@ export const JsEngineLab: React.FC = () => {
           </h1>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start overflow-x-auto">
+        <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start overflow-x-auto max-w-full">
           <button
             type="button"
-            onClick={() => setTab('es5')}
+            onClick={() => handleSelectTab('es5')}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               tab === 'es5'
                 ? 'bg-white text-slate-900 shadow-sm'
@@ -114,7 +123,7 @@ export const JsEngineLab: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setTab('es6')}
+            onClick={() => handleSelectTab('es6')}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               tab === 'es6'
                 ? 'bg-white text-slate-900 shadow-sm'
@@ -125,7 +134,7 @@ export const JsEngineLab: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setTab('shr')}
+            onClick={() => handleSelectTab('shr')}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               tab === 'shr'
                 ? 'bg-white text-slate-900 shadow-sm'
@@ -136,7 +145,7 @@ export const JsEngineLab: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setTab('keywords')}
+            onClick={() => handleSelectTab('keywords')}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               tab === 'keywords'
                 ? 'bg-white text-slate-900 shadow-sm'
@@ -147,7 +156,7 @@ export const JsEngineLab: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setTab('jit')}
+            onClick={() => handleSelectTab('jit')}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               tab === 'jit'
                 ? 'bg-white text-slate-900 shadow-sm'
@@ -158,7 +167,7 @@ export const JsEngineLab: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setTab('gc')}
+            onClick={() => handleSelectTab('gc')}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               tab === 'gc'
                 ? 'bg-white text-slate-900 shadow-sm'
@@ -170,6 +179,7 @@ export const JsEngineLab: React.FC = () => {
         </div>
       </div>
 
+      <div ref={stageRef} className="scroll-mt-20 space-y-6">
       {/* TAB: ES5 FOUNDATIONS */}
       {tab === 'es5' && <Es5Lab />}
 
@@ -208,7 +218,7 @@ export const JsEngineLab: React.FC = () => {
             })}
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div ref={scenarioStageRef} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start scroll-mt-20">
             {/* Left Stage: Execution Contexts + Heap */}
             <div className="lg:col-span-7 space-y-4">
               {/* Code + Stepper */}
@@ -309,7 +319,7 @@ export const JsEngineLab: React.FC = () => {
             </div>
 
             {/* Right Inspector: Call Stack Execution Contexts & Heap */}
-            <div className="lg:col-span-5 space-y-4">
+            <div className="lg:col-span-5 lg:sticky lg:top-20 space-y-4">
               {/* Execution Contexts */}
               <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
                 <div className="flex items-center justify-between">
@@ -624,7 +634,7 @@ Reconstructs interpreter stack frame & marks Feedback Slot [0] polymorphic (Smi 
             </div>
           </div>
 
-          <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <div className="lg:col-span-4 lg:sticky lg:top-20 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
               <Cpu className="w-4 h-4 text-sky-600" />
               <span>Why Dynamic Languages Can Run Fast</span>
@@ -735,7 +745,7 @@ Reconstructs interpreter stack frame & marks Feedback Slot [0] polymorphic (Smi 
             </div>
           </div>
 
-          <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <div className="lg:col-span-4 lg:sticky lg:top-20 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
             <h3 className="font-display text-base font-bold text-slate-900">
               Mutate Object References
             </h3>
@@ -778,6 +788,7 @@ Reconstructs interpreter stack frame & marks Feedback Slot [0] polymorphic (Smi 
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

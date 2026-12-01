@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Play,
   Pause,
@@ -8,6 +8,7 @@ import {
   Cpu,
   ArrowRight
 } from 'lucide-react';
+import { scrollToStage } from '../utils/scrollIntoStage';
 
 interface RegisterState {
   pc: string;
@@ -614,6 +615,7 @@ export const StackHeapRegisterLab: React.FC = () => {
   const [scenarioId, setScenarioId] = useState<string>(SHR_SCENARIOS[0].id);
   const [stepIdx, setStepIdx] = useState<number>(0);
   const [playing, setPlaying] = useState<boolean>(false);
+  const stageRef = useRef<HTMLDivElement>(null);
 
   const scenario =
     SHR_SCENARIOS.find((s) => s.id === scenarioId) ?? SHR_SCENARIOS[0];
@@ -667,6 +669,7 @@ export const StackHeapRegisterLab: React.FC = () => {
                 setPlaying(false);
                 setScenarioId(sc.id);
                 setStepIdx(0);
+                requestAnimationFrame(() => scrollToStage(stageRef.current));
               }}
               className={`text-left p-4 rounded-xl border transition-colors cursor-pointer ${
                 active
@@ -684,7 +687,7 @@ export const StackHeapRegisterLab: React.FC = () => {
       </div>
 
       {/* Main Split: Architectural Diagram (Left 8) + Source & Controls (Right 4) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div ref={stageRef} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start scroll-mt-20">
         {/* Visual Illustration Stage */}
         <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-6 space-y-6">
           {/* 1. CPU / VM REGISTERS BANK */}
@@ -864,7 +867,7 @@ export const StackHeapRegisterLab: React.FC = () => {
         </div>
 
         {/* Right Controls & Code Trace */}
-        <div className="lg:col-span-4 space-y-4">
+        <div className="lg:col-span-4 lg:sticky lg:top-20 space-y-4">
           <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
               <span className="font-mono text-xs font-semibold text-slate-700 tabular-nums">

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Play,
   Pause,
@@ -11,6 +11,7 @@ import {
 import { EVENT_LOOP_PRESETS } from '../data/eventLoopPresets';
 import { LoopPhase, QueueItem, StackFrame } from '../types/engine';
 import { PromiseAsyncLab } from './PromiseAsyncLab';
+import { scrollToStage } from '../utils/scrollIntoStage';
 
 const PHASE_LABELS: Record<LoopPhase, { title: string; color: string }> = {
   idle: { title: 'Idle', color: 'text-slate-600' },
@@ -31,6 +32,14 @@ export const EventLoopLab: React.FC<EventLoopLabProps> = ({ initialView = 'guide
   const [stepIdx, setStepIdx] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [speedMs, setSpeedMs] = useState<number>(1100);
+  const presetStageRef = useRef<HTMLDivElement>(null);
+  const modeStageRef = useRef<HTMLDivElement>(null);
+
+  const handleSelectMode = (nextMode: 'guided' | 'promises' | 'sandbox') => {
+    setIsPlaying(false);
+    setMode(nextMode);
+    requestAnimationFrame(() => scrollToStage(modeStageRef.current));
+  };
 
   // Interactive Live Sandbox state
   const [sbStack, setSbStack] = useState<StackFrame[]>([]);
@@ -61,6 +70,7 @@ export const EventLoopLab: React.FC<EventLoopLabProps> = ({ initialView = 'guide
     setIsPlaying(false);
     setPresetId(id);
     setStepIdx(0);
+    requestAnimationFrame(() => scrollToStage(presetStageRef.current));
   };
 
   // Interactive sandbox step engine: follows real HTML Event Loop priority!
@@ -154,10 +164,7 @@ export const EventLoopLab: React.FC<EventLoopLabProps> = ({ initialView = 'guide
         <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start overflow-x-auto">
           <button
             type="button"
-            onClick={() => {
-              setIsPlaying(false);
-              setMode('guided');
-            }}
+            onClick={() => handleSelectMode('guided')}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               mode === 'guided'
                 ? 'bg-white text-slate-900 shadow-sm'
@@ -168,10 +175,7 @@ export const EventLoopLab: React.FC<EventLoopLabProps> = ({ initialView = 'guide
           </button>
           <button
             type="button"
-            onClick={() => {
-              setIsPlaying(false);
-              setMode('promises');
-            }}
+            onClick={() => handleSelectMode('promises')}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               mode === 'promises'
                 ? 'bg-white text-slate-900 shadow-sm'
@@ -182,10 +186,7 @@ export const EventLoopLab: React.FC<EventLoopLabProps> = ({ initialView = 'guide
           </button>
           <button
             type="button"
-            onClick={() => {
-              setIsPlaying(false);
-              setMode('sandbox');
-            }}
+            onClick={() => handleSelectMode('sandbox')}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               mode === 'sandbox'
                 ? 'bg-white text-slate-900 shadow-sm'
@@ -197,6 +198,7 @@ export const EventLoopLab: React.FC<EventLoopLabProps> = ({ initialView = 'guide
         </div>
       </div>
 
+      <div ref={modeStageRef} className="scroll-mt-20">
       {mode === 'promises' ? (
         <PromiseAsyncLab />
       ) : mode === 'guided' ? (
@@ -226,7 +228,7 @@ export const EventLoopLab: React.FC<EventLoopLabProps> = ({ initialView = 'guide
           </div>
 
           {/* Two-Zone Sandbox */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div ref={presetStageRef} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start scroll-mt-20">
             {/* Visual Runtime Stage (Left 7 cols) */}
             <div className="lg:col-span-7 space-y-4">
               {/* Event Loop Phase Ring & Render Gate */}
@@ -459,8 +461,8 @@ export const EventLoopLab: React.FC<EventLoopLabProps> = ({ initialView = 'guide
               )}
             </div>
 
-            {/* Right Control & Code Trace Deck (5 cols) */}
-            <div className="lg:col-span-5 space-y-4">
+            {/* Right Control & Code Trace Deck (5 cols, Sticky on Desktop) */}
+            <div className="lg:col-span-5 lg:sticky lg:top-20 space-y-4">
               <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
                 {/* Playback Controls */}
                 <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
@@ -681,7 +683,7 @@ export const EventLoopLab: React.FC<EventLoopLabProps> = ({ initialView = 'guide
             </div>
           </div>
 
-          <div className="lg:col-span-4 space-y-4">
+          <div className="lg:col-span-4 lg:sticky lg:top-20 space-y-4">
             <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
               <h3 className="font-display text-base font-bold text-slate-900">
                 Dispatch Tasks Into Runtime
@@ -745,6 +747,7 @@ export const EventLoopLab: React.FC<EventLoopLabProps> = ({ initialView = 'guide
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

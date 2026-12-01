@@ -261,7 +261,7 @@ export const WebRtcLab: React.FC = () => {
         </div>
 
         {/* Right Controls & DataChannel Test */}
-        <div className="lg:col-span-5 space-y-4">
+        <div className="lg:col-span-5 lg:sticky lg:top-20 space-y-4">
           <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
               <span className="font-mono text-xs font-semibold text-slate-700 tabular-nums">

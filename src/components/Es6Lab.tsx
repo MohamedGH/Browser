@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Search,
   ChevronRight,
@@ -10,6 +10,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { ES6_CONCEPTS, Es6Category, Es6ConceptEntry } from '../data/es6ConceptsData';
+import { scrollToStage } from '../utils/scrollIntoStage';
 
 const CATEGORIES: Es6Category[] = [
   'All',
@@ -24,6 +25,12 @@ export const Es6Lab: React.FC = () => {
   const [category, setCategory] = useState<Es6Category>('All');
   const [query, setQuery] = useState<string>('');
   const [selectedId, setSelectedId] = useState<string>(ES6_CONCEPTS[0].id);
+  const detailRef = useRef<HTMLDivElement>(null);
+
+  const handleSelectConcept = (id: string) => {
+    setSelectedId(id);
+    requestAnimationFrame(() => scrollToStage(detailRef.current));
+  };
 
   // Interactive Playground 1: Proxy & Reflect live tracer
   const [proxyTarget, setProxyTarget] = useState<{ count: number; mode: string }>({
@@ -126,7 +133,10 @@ export const Es6Lab: React.FC = () => {
             <button
               key={cat}
               type="button"
-              onClick={() => setCategory(cat)}
+              onClick={() => {
+                setCategory(cat);
+                requestAnimationFrame(() => scrollToStage(detailRef.current));
+              }}
               className={`px-2.5 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 category === cat
                   ? 'bg-white text-slate-900 shadow-sm'
@@ -141,8 +151,8 @@ export const Es6Lab: React.FC = () => {
 
       {/* Main Split: Concept Index (Left 4 cols) + Deep Engine Inspector (Right 8 cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left List */}
-        <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl overflow-hidden">
+        {/* Left List (Sticky Fixed-Position Section Menu on Desktop) */}
+        <aside className="lg:col-span-4 lg:sticky lg:top-20 bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
             <span className="text-xs font-bold text-slate-900">
               ECMAScript 2015 (ES6) Syllabus
@@ -152,7 +162,7 @@ export const Es6Lab: React.FC = () => {
             </span>
           </div>
 
-          <div className="divide-y divide-slate-100 max-h-[680px] overflow-y-auto">
+          <div className="divide-y divide-slate-100 max-h-[340px] lg:max-h-[calc(100vh-11rem)] overflow-y-auto">
             {filtered.length === 0 ? (
               <div className="p-5 text-xs text-slate-500">
                 No ES6 concepts match &ldquo;{query}&rdquo;.
@@ -164,7 +174,7 @@ export const Es6Lab: React.FC = () => {
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setSelectedId(item.id)}
+                    onClick={() => handleSelectConcept(item.id)}
                     className={`w-full text-left px-4 py-3.5 transition-colors cursor-pointer flex items-start justify-between gap-2 ${
                       isSelected ? 'bg-sky-50/75' : 'hover:bg-slate-50'
                     }`}
@@ -194,11 +204,11 @@ export const Es6Lab: React.FC = () => {
               })
             )}
           </div>
-        </div>
+        </aside>
 
         {/* Right Detail Stage */}
-        <div className="lg:col-span-8 space-y-5">
-          <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+        <div ref={detailRef} className="lg:col-span-8 space-y-5 scroll-mt-20">
+          <div key={active.id} className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
             {/* Title & Spec Metadata */}
             <div className="border-b border-slate-100 pb-4">
               <div className="text-xs text-slate-500">

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Play,
   RotateCcw,
@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight
 } from 'lucide-react';
+import { scrollToStage } from '../utils/scrollIntoStage';
 
 type ScriptMode = 'blocking' | 'async' | 'defer';
 type MutationKind = 'none' | 'layout' | 'paint' | 'composite';
@@ -77,6 +78,19 @@ export const BrowserPipelineLab: React.FC = () => {
   const [mutation, setMutation] = useState<MutationKind>('none');
   const [selectedStageId, setSelectedStageId] = useState<StageId>('dom');
   const [processStep, setProcessStep] = useState<number>(0);
+  const deepBreakdownRef = useRef<HTMLDivElement>(null);
+  const pipelineStageRef = useRef<HTMLDivElement>(null);
+  const processDiagramRef = useRef<HTMLDivElement>(null);
+
+  const selectPipelineStage = (id: StageId) => {
+    setSelectedStageId(id);
+    requestAnimationFrame(() => scrollToStage(deepBreakdownRef.current));
+  };
+
+  const applyControlChange = (fn: () => void) => {
+    fn();
+    requestAnimationFrame(() => scrollToStage(pipelineStageRef.current));
+  };
 
   const crpMetrics = useMemo(() => {
     const parseBase = 3.2;
@@ -326,7 +340,7 @@ export const BrowserPipelineLab: React.FC = () => {
       {subView === 'crp' ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Stage: Pipeline, Deep Stage Inspector & Timeline */}
-          <div className="lg:col-span-8 space-y-6">
+          <div ref={pipelineStageRef} className="lg:col-span-8 space-y-6 scroll-mt-20">
             <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
               {/* Frame Budget Telemetry Bar */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100">
@@ -399,7 +413,7 @@ export const BrowserPipelineLab: React.FC = () => {
                       <button
                         key={step.id}
                         type="button"
-                        onClick={() => setSelectedStageId(step.id)}
+                        onClick={() => selectPipelineStage(step.id)}
                         className={`text-left p-4 rounded-lg border transition-all cursor-pointer ${
                           isSelected
                             ? 'ring-2 ring-sky-600 border-sky-600 bg-white shadow-xs'
@@ -431,7 +445,10 @@ export const BrowserPipelineLab: React.FC = () => {
               </div>
 
               {/* Deep Stage Explanation Panel */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
+              <div
+                ref={deepBreakdownRef}
+                className="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4 scroll-mt-20"
+              >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
                   <div>
                     <div className="font-mono text-[11px] text-sky-700 font-semibold">
@@ -447,7 +464,7 @@ export const BrowserPipelineLab: React.FC = () => {
                       type="button"
                       disabled={selectedStageIndex === 0}
                       onClick={() =>
-                        setSelectedStageId(crpMetrics.steps[selectedStageIndex - 1].id)
+                        selectPipelineStage(crpMetrics.steps[selectedStageIndex - 1].id)
                       }
                       aria-label="Previous pipeline stage"
                       className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
@@ -458,7 +475,7 @@ export const BrowserPipelineLab: React.FC = () => {
                       type="button"
                       disabled={selectedStageIndex >= crpMetrics.steps.length - 1}
                       onClick={() =>
-                        setSelectedStageId(crpMetrics.steps[selectedStageIndex + 1].id)
+                        selectPipelineStage(crpMetrics.steps[selectedStageIndex + 1].id)
                       }
                       aria-label="Next pipeline stage"
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
@@ -633,8 +650,8 @@ export const BrowserPipelineLab: React.FC = () => {
             </div>
           </div>
 
-          {/* Right Control Deck */}
-          <div className="lg:col-span-4 space-y-4">
+          {/* Right Control Deck (Sticky on Desktop) */}
+          <div className="lg:col-span-4 lg:sticky lg:top-20 space-y-4">
             <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-5">
               <div>
                 <h2 className="font-display text-base font-bold text-slate-900">
@@ -655,11 +672,13 @@ export const BrowserPipelineLab: React.FC = () => {
                     <button
                       key={mode}
                       type="button"
-                      onClick={() => {
-                        setMutation('none');
-                        setScriptMode(mode);
-                        setSelectedStageId('dom');
-                      }}
+                      onClick={() =>
+                        applyControlChange(() => {
+                          setMutation('none');
+                          setScriptMode(mode);
+                          setSelectedStageId('dom');
+                        })
+                      }
                       className={`py-1.5 px-2 text-xs font-mono font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                         scriptMode === mode
                           ? 'bg-white text-slate-900 shadow-sm'
@@ -684,11 +703,13 @@ export const BrowserPipelineLab: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    setMutation('none');
-                    setCssBlocking((v) => !v);
-                    setSelectedStageId('cssom');
-                  }}
+                  onClick={() =>
+                    applyControlChange(() => {
+                      setMutation('none');
+                      setCssBlocking((v) => !v);
+                      setSelectedStageId('cssom');
+                    })
+                  }
                   className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                     cssBlocking
                       ? 'bg-sky-600 text-white'
@@ -707,10 +728,12 @@ export const BrowserPipelineLab: React.FC = () => {
                 <div className="grid grid-cols-1 gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      setMutation('none');
-                      setSelectedStageId('dom');
-                    }}
+                    onClick={() =>
+                      applyControlChange(() => {
+                        setMutation('none');
+                        setSelectedStageId('dom');
+                      })
+                    }
                     className={`text-left px-3 py-2.5 rounded-lg border text-xs transition-colors cursor-pointer ${
                       mutation === 'none'
                         ? 'bg-slate-900 text-white border-slate-900'
@@ -725,10 +748,12 @@ export const BrowserPipelineLab: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() => {
-                      setMutation('layout');
-                      setSelectedStageId('layout');
-                    }}
+                    onClick={() =>
+                      applyControlChange(() => {
+                        setMutation('layout');
+                        setSelectedStageId('layout');
+                      })
+                    }
                     className={`text-left px-3 py-2.5 rounded-lg border text-xs transition-colors cursor-pointer ${
                       mutation === 'layout'
                         ? 'bg-red-600 text-white border-red-600'
@@ -743,10 +768,12 @@ export const BrowserPipelineLab: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() => {
-                      setMutation('paint');
-                      setSelectedStageId('paint');
-                    }}
+                    onClick={() =>
+                      applyControlChange(() => {
+                        setMutation('paint');
+                        setSelectedStageId('paint');
+                      })
+                    }
                     className={`text-left px-3 py-2.5 rounded-lg border text-xs transition-colors cursor-pointer ${
                       mutation === 'paint'
                         ? 'bg-amber-600 text-white border-amber-600'
@@ -761,10 +788,12 @@ export const BrowserPipelineLab: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() => {
-                      setMutation('composite');
-                      setSelectedStageId('composite');
-                    }}
+                    onClick={() =>
+                      applyControlChange(() => {
+                        setMutation('composite');
+                        setSelectedStageId('composite');
+                      })
+                    }
                     className={`text-left px-3 py-2.5 rounded-lg border text-xs transition-colors cursor-pointer ${
                       mutation === 'composite'
                         ? 'bg-emerald-600 text-white border-emerald-600'
@@ -784,7 +813,10 @@ export const BrowserPipelineLab: React.FC = () => {
       ) : (
         /* Multi-Process Architecture Interactive View */
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-6 space-y-6">
+          <div
+            ref={processDiagramRef}
+            className="lg:col-span-8 lg:sticky lg:top-20 bg-white border border-slate-200 rounded-xl p-6 space-y-6 scroll-mt-20"
+          >
             <div className="flex items-center justify-between gap-4">
               <div>
                 <h2 className="font-display text-lg font-bold text-slate-900">
@@ -921,7 +953,10 @@ export const BrowserPipelineLab: React.FC = () => {
                   <button
                     key={st.id}
                     type="button"
-                    onClick={() => setProcessStep(idx)}
+                    onClick={() => {
+                      setProcessStep(idx);
+                      requestAnimationFrame(() => scrollToStage(processDiagramRef.current));
+                    }}
                     className={`w-full text-left p-3 rounded-lg border transition-colors cursor-pointer ${
                       active
                         ? 'bg-sky-50/70 border-sky-300'
