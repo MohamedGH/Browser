@@ -47,7 +47,7 @@ export default function App() {
               onClick={() => setActiveModule('js-engine')}
               className="hover:text-slate-900 cursor-pointer"
             >
-              V8 &amp; Keywords
+              V8 &amp; ES6 Concepts
             </button>
             <button
               type="button"

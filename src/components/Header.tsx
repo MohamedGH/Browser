@@ -9,7 +9,7 @@ interface HeaderProps {
 
 const NAV_ITEMS: { id: ModuleId; label: string }[] = [
   { id: 'browser', label: 'Browser' },
-  { id: 'js-engine', label: 'JS Engine' },
+  { id: 'js-engine', label: 'JS & ES6' },
   { id: 'event-loop', label: 'Async & Loop' },
   { id: 'web-workers', label: 'Web Workers' },
   { id: 'webrtc', label: 'WebRTC' }
