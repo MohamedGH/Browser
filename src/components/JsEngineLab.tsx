@@ -12,8 +12,9 @@ import {
 import { JS_MECHANISM_SCENARIOS } from '../data/jsKeywordsData';
 import { StackHeapRegisterLab } from './StackHeapRegisterLab';
 import { Es6Lab } from './Es6Lab';
+import { Es5Lab } from './Es5Lab';
 
-type EngineTab = 'es6' | 'shr' | 'keywords' | 'jit' | 'gc';
+type EngineTab = 'es5' | 'es6' | 'shr' | 'keywords' | 'jit' | 'gc';
 
 interface GcNode {
   id: string;
@@ -24,7 +25,7 @@ interface GcNode {
 }
 
 export const JsEngineLab: React.FC = () => {
-  const [tab, setTab] = useState<EngineTab>('es6');
+  const [tab, setTab] = useState<EngineTab>('es5');
 
   // Tab 1: Keywords & Execution Contexts
   const [scenarioId, setScenarioId] = useState<string>(JS_MECHANISM_SCENARIOS[0].id);
@@ -102,6 +103,17 @@ export const JsEngineLab: React.FC = () => {
         <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start overflow-x-auto">
           <button
             type="button"
+            onClick={() => setTab('es5')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              tab === 'es5'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            ES5 Foundations
+          </button>
+          <button
+            type="button"
             onClick={() => setTab('es6')}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               tab === 'es6'
@@ -157,6 +169,9 @@ export const JsEngineLab: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* TAB: ES5 FOUNDATIONS */}
+      {tab === 'es5' && <Es5Lab />}
 
       {/* TAB: ALL ES6 CONCEPTS */}
       {tab === 'es6' && <Es6Lab />}
