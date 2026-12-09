@@ -13,6 +13,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { scrollToStage } from '../utils/scrollIntoStage';
+import { FrameCalculationLab } from './FrameCalculationLab';
 
 type ScriptMode = 'blocking' | 'async' | 'defer';
 type MutationKind = 'none' | 'layout' | 'paint' | 'composite';
@@ -72,7 +73,7 @@ const PROCESS_STEPS = [
 ];
 
 export const BrowserPipelineLab: React.FC = () => {
-  const [subView, setSubView] = useState<'crp' | 'processes'>('crp');
+  const [subView, setSubView] = useState<'crp' | 'frame-calc' | 'processes'>('crp');
   const [scriptMode, setScriptMode] = useState<ScriptMode>('defer');
   const [cssBlocking, setCssBlocking] = useState<boolean>(true);
   const [mutation, setMutation] = useState<MutationKind>('none');
@@ -81,6 +82,12 @@ export const BrowserPipelineLab: React.FC = () => {
   const deepBreakdownRef = useRef<HTMLDivElement>(null);
   const pipelineStageRef = useRef<HTMLDivElement>(null);
   const processDiagramRef = useRef<HTMLDivElement>(null);
+  const subViewStageRef = useRef<HTMLDivElement>(null);
+
+  const selectSubView = (next: 'crp' | 'frame-calc' | 'processes') => {
+    setSubView(next);
+    requestAnimationFrame(() => scrollToStage(subViewStageRef.current));
+  };
 
   const selectPipelineStage = (id: StageId) => {
     setSelectedStageId(id);
@@ -311,10 +318,10 @@ export const BrowserPipelineLab: React.FC = () => {
           </h1>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start">
+        <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start overflow-x-auto max-w-full">
           <button
             type="button"
-            onClick={() => setSubView('crp')}
+            onClick={() => selectSubView('crp')}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               subView === 'crp'
                 ? 'bg-white text-slate-900 shadow-sm'
@@ -325,7 +332,18 @@ export const BrowserPipelineLab: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setSubView('processes')}
+            onClick={() => selectSubView('frame-calc')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              subView === 'frame-calc'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Frame Calculation
+          </button>
+          <button
+            type="button"
+            onClick={() => selectSubView('processes')}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               subView === 'processes'
                 ? 'bg-white text-slate-900 shadow-sm'
@@ -337,7 +355,11 @@ export const BrowserPipelineLab: React.FC = () => {
         </div>
       </div>
 
-      {subView === 'crp' ? (
+      <div ref={subViewStageRef} className="scroll-mt-20 space-y-6">
+      {subView === 'frame-calc' ? (
+        <FrameCalculationLab />
+      ) : subView === 'crp' ? (
+        <>
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Stage: Pipeline, Deep Stage Inspector & Timeline */}
           <div ref={pipelineStageRef} className="lg:col-span-8 space-y-6 scroll-mt-20">
@@ -372,25 +394,37 @@ export const BrowserPipelineLab: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="w-full sm:w-56">
-                  <div className="flex justify-between text-[11px] font-mono tabular-nums text-slate-500 mb-1">
-                    <span>0ms</span>
-                    <span>16.6ms</span>
-                    <span>25ms</span>
+                <div className="w-full sm:w-64 space-y-2">
+                  <div>
+                    <div className="flex justify-between text-[11px] font-mono tabular-nums text-slate-500 mb-1">
+                      <span>0ms</span>
+                      <span>16.6ms</span>
+                      <span>25ms</span>
+                    </div>
+                    <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden relative">
+                      <div
+                        className="absolute top-0 bottom-0 w-0.5 bg-slate-900/40 z-10"
+                        style={{ left: `${(16.6 / 25) * 100}%` }}
+                      />
+                      <div
+                        className={`h-full transition-all duration-200 ${
+                          budgetExceeded ? 'bg-red-500' : 'bg-emerald-600'
+                        }`}
+                        style={{
+                          width: `${Math.min(100, (crpMetrics.totalFrameMs / 25) * 100)}%`
+                        }}
+                      />
+                    </div>
                   </div>
-                  <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden relative">
-                    <div
-                      className="absolute top-0 bottom-0 w-0.5 bg-slate-900/40 z-10"
-                      style={{ left: `${(16.6 / 25) * 100}%` }}
-                    />
-                    <div
-                      className={`h-full transition-all duration-200 ${
-                        budgetExceeded ? 'bg-red-500' : 'bg-emerald-600'
-                      }`}
-                      style={{
-                        width: `${Math.min(100, (crpMetrics.totalFrameMs / 25) * 100)}%`
-                      }}
-                    />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => selectSubView('frame-calc')}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:text-sky-900 cursor-pointer whitespace-nowrap"
+                    >
+                      <span>Visual Frame Calculation Example</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
               </div>
@@ -810,6 +844,8 @@ export const BrowserPipelineLab: React.FC = () => {
             </div>
           </div>
         </div>
+        <FrameCalculationLab />
+        </>
       ) : (
         /* Multi-Process Architecture Interactive View */
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -988,6 +1024,7 @@ export const BrowserPipelineLab: React.FC = () => {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };
