@@ -339,7 +339,7 @@ export const BrowserPipelineLab: React.FC = () => {
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Frame Calculation
+            Frame Construction
           </button>
           <button
             type="button"
@@ -422,7 +422,7 @@ export const BrowserPipelineLab: React.FC = () => {
                       onClick={() => selectSubView('frame-calc')}
                       className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:text-sky-900 cursor-pointer whitespace-nowrap"
                     >
-                      <span>Visual Frame Calculation Example</span>
+                      <span>Explorer la construction d’une frame</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -844,7 +844,6 @@ export const BrowserPipelineLab: React.FC = () => {
             </div>
           </div>
         </div>
-        <FrameCalculationLab />
         </>
       ) : (
         /* Multi-Process Architecture Interactive View */
