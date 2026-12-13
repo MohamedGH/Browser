@@ -25,7 +25,7 @@ type CaptureEvent = { type: string; name: string; startTime: number; duration: n
 
 type TraceStage = { label: string; durationMs: number; count: number };
 type TracePaintRegion = { timeMs: number; durationMs: number; layerId: string; x: number; y: number; width: number; height: number };
-type TraceLayer = { id: string; width: number; height: number; paintCount: number | null; drawsContent: boolean | null; reasons: string[] };
+type TraceLayer = { id: string; width: number; height: number; offsetX: number | null; offsetY: number | null; paintCount: number | null; drawsContent: boolean | null; reasons: string[] };
 type DevtoolsTraceResult = {
   sourceName: string;
   eventCount: number;
@@ -118,6 +118,8 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
           id,
           width: Number(object.width),
           height: Number(object.height),
+          offsetX: Number.isFinite(Number(object.offsetX)) ? Number(object.offsetX) : null,
+          offsetY: Number.isFinite(Number(object.offsetY)) ? Number(object.offsetY) : null,
           paintCount: Number.isFinite(Number(object.paintCount)) ? Number(object.paintCount) : null,
           drawsContent: typeof object.drawsContent === 'boolean' ? object.drawsContent : null,
           reasons
@@ -427,6 +429,12 @@ export const RealFrameCapture: React.FC = () => {
     [result, selectedNodeId]
   );
   const targetBudget = 1000 / targetHz;
+  const paintMapBounds = traceResult?.paintRegions.reduce((bounds, region) => ({
+    minX: Math.min(bounds.minX, region.x),
+    minY: Math.min(bounds.minY, region.y),
+    maxX: Math.max(bounds.maxX, region.x + region.width),
+    maxY: Math.max(bounds.maxY, region.y + region.height)
+  }), { minX: 0, minY: 0, maxX: 1, maxY: 1 }) || { minX: 0, minY: 0, maxX: 1, maxY: 1 };
 
   const handleTraceFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -574,9 +582,9 @@ export const RealFrameCapture: React.FC = () => {
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="rounded-xl border border-slate-200 p-3 space-y-2"><h4 className="text-xs font-bold text-slate-800">Temps par famille d’événements</h4>{traceResult.stages.length ? traceResult.stages.map((stage) => <div key={stage.label} className="flex items-center justify-between gap-3 text-[11px] border-b border-slate-100 py-1.5"><span className="text-slate-600">{stage.label} · {stage.count} événement(s)</span><span className="font-mono font-semibold text-slate-900">{stage.durationMs.toFixed(3)} ms cumulées</span></div>) : <p className="text-[11px] text-slate-500">Aucune durée de rendu reconnue. Ce fichier peut être un export incomplet ou utiliser un format trace différent.</p>}<p className="text-[10px] text-slate-500 leading-relaxed">Les durées cumulées peuvent se chevaucher entre threads : ne les additionnez pas pour calculer le temps d’une frame.</p></div>
-            <div className="rounded-xl border border-slate-200 p-3 space-y-2"><h4 className="text-xs font-bold text-slate-800">Couches compositées</h4>{traceResult.layers.length ? <div className="max-h-64 overflow-auto space-y-1">{traceResult.layers.map((layer) => <div key={layer.id} className="rounded-md bg-slate-50 px-2.5 py-2"><div className="flex items-center justify-between gap-2"><code className="text-[10px] text-slate-700">Layer {layer.id}</code><span className="font-mono text-[10px] text-slate-900">{layer.width} × {layer.height}</span></div><p className="text-[10px] text-slate-500 mt-1">{layer.drawsContent === null ? 'Contenu non précisé' : layer.drawsContent ? 'Dessine du contenu' : 'Couche structurelle'}{layer.paintCount === null ? '' : ' · paint count ' + layer.paintCount}</p>{layer.reasons.length > 0 && <p className="text-[10px] text-teal-700 mt-1">{layer.reasons.join(' · ')}</p>}</div>)}</div> : <p className="text-[11px] text-slate-500">Aucune donnée de couche structurée détectée dans ce fichier. Réenregistrez avec l’instrumentation avancée des peintures et vérifiez que la vue Layers est disponible pour la frame étudiée.</p>}</div>
+            <div className="rounded-xl border border-slate-200 p-3 space-y-2"><h4 className="text-xs font-bold text-slate-800">Couches compositées</h4>{traceResult.layers.length ? <div className="max-h-64 overflow-auto space-y-1">{traceResult.layers.map((layer) => <div key={layer.id} className="rounded-md bg-slate-50 px-2.5 py-2"><div className="flex items-center justify-between gap-2"><code className="text-[10px] text-slate-700">Layer {layer.id}</code><span className="font-mono text-[10px] text-slate-900">{layer.width} × {layer.height}</span></div><p className="text-[10px] text-slate-500 mt-1">{layer.drawsContent === null ? 'Contenu non précisé' : layer.drawsContent ? 'Dessine du contenu' : 'Couche structurelle'}{layer.paintCount === null ? '' : ' · paint count ' + layer.paintCount}{layer.offsetX === null || layer.offsetY === null ? '' : ' · offset ' + layer.offsetX + ', ' + layer.offsetY}</p>{layer.reasons.length > 0 && <p className="text-[10px] text-teal-700 mt-1">{layer.reasons.join(' · ')}</p>}</div>)}</div> : <p className="text-[11px] text-slate-500">Aucune donnée de couche structurée détectée dans ce fichier. Réenregistrez avec l’instrumentation avancée des peintures et vérifiez que la vue Layers est disponible pour la frame étudiée.</p>}</div>
           </div>
-          {traceResult.paintRegions.length > 0 && <div className="rounded-xl border border-slate-200 p-3 space-y-2"><h4 className="text-xs font-bold text-slate-800">Rectangles Paint fournis par la trace</h4><div className="max-h-48 overflow-auto space-y-1">{traceResult.paintRegions.slice(0, 80).map((region, index) => <div key={index} className="grid grid-cols-5 gap-2 text-[10px] font-mono border-b border-slate-100 py-1"><span>{region.timeMs.toFixed(1)} ms</span><span>{region.x.toFixed(0)}, {region.y.toFixed(0)}</span><span>{region.width.toFixed(0)} × {region.height.toFixed(0)}</span><span>{region.durationMs.toFixed(3)} ms</span><span>{region.layerId || 'layer n/d'}</span></div>)}</div></div>}
+          {traceResult.paintRegions.length > 0 && <div className="rounded-xl border border-slate-200 p-3 space-y-3"><h4 className="text-xs font-bold text-slate-800">Zones Paint relevées dans la trace</h4><p className="text-[10px] text-slate-500">Projection des rectangles clip remontés par les événements Paint exportés.</p><div className="rounded-lg border border-slate-200 bg-slate-50 overflow-hidden"><svg viewBox={'0 0 ' + Math.max(1, paintMapBounds.maxX - paintMapBounds.minX) + ' ' + Math.max(1, paintMapBounds.maxY - paintMapBounds.minY)} className="block w-full max-h-64" role="img" aria-label="Projection des rectangles Paint importés"><rect x="0" y="0" width={Math.max(1, paintMapBounds.maxX - paintMapBounds.minX)} height={Math.max(1, paintMapBounds.maxY - paintMapBounds.minY)} fill="#f8fafc"/>{traceResult.paintRegions.map((region, index) => <rect key={index} x={region.x - paintMapBounds.minX} y={region.y - paintMapBounds.minY} width={Math.max(1, region.width)} height={Math.max(1, region.height)} fill="rgba(14,165,233,.12)" stroke="#0284c7" strokeWidth="1" />)}</svg></div><div className="max-h-48 overflow-auto space-y-1">{traceResult.paintRegions.slice(0, 80).map((region, index) => <div key={index} className="grid grid-cols-5 gap-2 text-[10px] font-mono border-b border-slate-100 py-1"><span>{region.timeMs.toFixed(1)} ms</span><span>{region.x.toFixed(0)}, {region.y.toFixed(0)}</span><span>{region.width.toFixed(0)} × {region.height.toFixed(0)}</span><span>{region.durationMs.toFixed(3)} ms</span><span>{region.layerId || 'layer n/d'}</span></div>)}</div></div>}
           {traceResult.screenshots.length > 0 && <div className="space-y-2"><h4 className="text-xs font-bold text-slate-800">Images de frames intégrées</h4><div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{traceResult.screenshots.slice(0, 8).map((src, index) => <img key={index} src={src} alt={'Frame de trace ' + (index + 1)} className="w-full rounded-lg border border-slate-200"/> )}</div></div>}
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[10px] leading-relaxed text-amber-900">Le format d’export DevTools varie selon la version et les options de capture. Les informations absentes du fichier restent marquées comme indisponibles : le visualiseur ne les reconstruit pas par supposition.</div>
         </section>}
