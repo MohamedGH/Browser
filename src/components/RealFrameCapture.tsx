@@ -124,7 +124,7 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
         });
       }
       Object.entries(object).forEach(([key, child]) => {
-        if (/layer|tree|snapshot/i.test(key) && child && typeof child === 'object') stack.push(child);
+        if (/layer|tree|snapshot|data/i.test(key) && child && typeof child === 'object') stack.push(child);
       });
     }
   });
