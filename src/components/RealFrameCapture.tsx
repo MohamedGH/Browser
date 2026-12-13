@@ -170,7 +170,7 @@ export const RealFrameCapture: React.FC = () => {
         setError('PerformanceObserver n’est pas disponible dans ce navigateur.');
         return;
       }
-      const supported = PerformanceObserver.supportedEntryTypes || [];
+      const supported = (PerformanceObserver as typeof PerformanceObserver & { supportedEntryTypes?: string[] }).supportedEntryTypes || [];
       const types = ['longtask', 'layout-shift', 'paint', 'event', 'largest-contentful-paint'];
       types.forEach((type) => {
         if (!supported.includes(type)) return;
@@ -224,8 +224,9 @@ export const RealFrameCapture: React.FC = () => {
         const element = entry.target;
         const initial = initialSizes.get(element);
         if (!initial) return;
-        const width = entry.contentRect.width;
-        const height = entry.contentRect.height;
+        const currentRect = element.getBoundingClientRect();
+        const width = currentRect.width;
+        const height = currentRect.height;
         if (Math.abs(width - initial.width) > 0.5 || Math.abs(height - initial.height) > 0.5) {
           if (resizedElements.size < 80 || resizedElements.has(initial.selector)) {
             resizedElements.set(initial.selector, initial.selector + ' · ' + initial.width.toFixed(0) + '×' + initial.height.toFixed(0) + ' → ' + width.toFixed(0) + '×' + height.toFixed(0));
@@ -244,8 +245,8 @@ export const RealFrameCapture: React.FC = () => {
       initialSizes.set(element, { width: rect.width, height: rect.height, selector: elementSelector(element) });
       try { resizeObserver.observe(element); } catch { /* detached node */ }
     });
-    addPerformanceObservers();
     setError(null);
+    addPerformanceObservers();
 
     const onFrame = (timestamp: number) => {
       if (!active) return;
