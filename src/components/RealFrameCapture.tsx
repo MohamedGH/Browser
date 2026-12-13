@@ -162,7 +162,7 @@ export const RealFrameCapture: React.FC = () => {
       window.clearTimeout(timerId);
       observers.forEach((observer) => observer.disconnect());
       mutationObserver.disconnect();
-      resizeObserver.disconnect();
+      resizeObserver?.disconnect();
     };
 
     const addPerformanceObservers = () => {
@@ -219,7 +219,7 @@ export const RealFrameCapture: React.FC = () => {
       });
     });
 
-    const resizeObserver = new ResizeObserver((entries) => {
+    const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((entries) => {
       entries.forEach((entry) => {
         const element = entry.target;
         const initial = initialSizes.get(element);
@@ -243,7 +243,7 @@ export const RealFrameCapture: React.FC = () => {
     resizeObserverTargets.forEach((element) => {
       const rect = element.getBoundingClientRect();
       initialSizes.set(element, { width: rect.width, height: rect.height, selector: elementSelector(element) });
-      try { resizeObserver.observe(element); } catch { /* detached node */ }
+      try { resizeObserver?.observe(element); } catch { /* detached node */ }
     });
     setError(null);
     addPerformanceObservers();
@@ -340,11 +340,12 @@ export const RealFrameCapture: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
           <div className="flex items-center gap-2 text-xs text-slate-600">
             <Activity className="h-4 w-4 text-emerald-700" />
-            {recording ? <><span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" /> Capture en cours · vous pouvez interagir avec la page derrière ce panneau.</> : 'La capture porte sur l’onglet et le document actuellement ouverts.'}
+            {recording ? <><span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" /> Capture en cours · vous pouvez interagir avec le reste de la page.</> : 'La capture porte sur l’onglet et le document actuellement ouverts.'}
           </div>
           <button type="button" disabled={recording} onClick={startCapture} className="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60">
-            <ScanLine className="h-4 w-4" />{recording ? 'Mesure en cours…' : 'Capturer pendant ' + (durationMs / 1000) + ' s'}
+            <ScanLine className="h-4 w-4" />Capturer pendant {durationMs / 1000} s
           </button>
+          {recording && <button type="button" onClick={() => stopRef.current?.()} className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Terminer maintenant</button>}
         </div>
         {error && <p role="status" className="text-xs text-rose-700">{error}</p>}
       </header>
