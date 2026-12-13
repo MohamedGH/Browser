@@ -22,6 +22,124 @@ type CapturedNode = {
   layerReason: string;
 };
 type CaptureEvent = { type: string; name: string; startTime: number; duration: number; detail: string; value?: number };
+
+type TraceStage = { label: string; durationMs: number; count: number };
+type TracePaintRegion = { timeMs: number; durationMs: number; layerId: string; x: number; y: number; width: number; height: number };
+type TraceLayer = { id: string; width: number; height: number; paintCount: number | null; drawsContent: boolean | null; reasons: string[] };
+type DevtoolsTraceResult = {
+  sourceName: string;
+  eventCount: number;
+  durationMs: number;
+  stages: TraceStage[];
+  paintRegions: TracePaintRegion[];
+  layers: TraceLayer[];
+  screenshots: string[];
+  frameEventCount: number;
+};
+function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceResult {
+  const root = JSON.parse(source) as Record<string, unknown>;
+  const rawEvents = Array.isArray(root.traceEvents) ? root.traceEvents : Array.isArray(root.events) ? root.events : [];
+  if (!rawEvents.length) throw new Error('Ce fichier ne contient pas de tableau traceEvents compatible Chrome DevTools.');
+  const events = rawEvents.filter((value): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value)));
+  const totals = new Map<string, { durationMs: number; count: number }>();
+  const paintRegions: TracePaintRegion[] = [];
+  const screenshots: string[] = [];
+  const layers = new Map<string, TraceLayer>();
+  const frameNames = /^(BeginFrame|DrawFrame|FramePresented|SubmitCompositorFrame)$/;
+  const startTimes = events.map((event) => Number(event.ts)).filter(Number.isFinite);
+  const endTimes = events.map((event) => Number(event.ts || 0) + Number(event.dur || 0)).filter(Number.isFinite);
+  const startUs = startTimes.length ? Math.min(...startTimes) : 0;
+  const endUs = endTimes.length ? Math.max(...endTimes) : startUs;
+
+  const categoryFor = (name: string): string | null => {
+    if (/FunctionCall|EvaluateScript|RunTask|EventDispatch|TimerFire|FireAnimationFrame|V8\.Execute|Microtask/.test(name)) return 'JavaScript / tâches';
+    if (/RecalculateStyle|UpdateLayoutTree|StyleRecalc/.test(name)) return 'Recalcul des styles';
+    if (/^Layout$|LayoutTreeUpdate|PerformLayout/.test(name)) return 'Layout';
+    if (/^Paint$|PaintImage|PaintArtifact/.test(name)) return 'Paint';
+    if (/RasterTask|Rasterize|RasterBuffer|TileTask/.test(name)) return 'Rasterisation';
+    if (/CompositeLayers|Commit|ActivateLayerTree|DrawFrame|SubmitCompositorFrame/.test(name)) return 'Composition / commit';
+    return null;
+  };
+  const rectFrom = (value: unknown): { x: number; y: number; width: number; height: number } | null => {
+    if (!value || typeof value !== 'object') return null;
+    const rect = value as Record<string, unknown>;
+    const x = Number(rect.x);
+    const y = Number(rect.y);
+    const width = Number(rect.width);
+    const height = Number(rect.height);
+    return [x, y, width, height].every(Number.isFinite) && width >= 0 && height >= 0 ? { x, y, width, height } : null;
+  };
+
+  events.forEach((event) => {
+    const name = String(event.name || '');
+    const durationMs = Math.max(0, Number(event.dur || 0) / 1000);
+    const startMs = (Number(event.ts || 0) - startUs) / 1000;
+    const category = categoryFor(name);
+    if (category && durationMs > 0) {
+      const current = totals.get(category) || { durationMs: 0, count: 0 };
+      current.durationMs += durationMs;
+      current.count += 1;
+      totals.set(category, current);
+    }
+    const args = event.args && typeof event.args === 'object' ? event.args as Record<string, unknown> : {};
+    const data = args.data && typeof args.data === 'object' ? args.data as Record<string, unknown> : args;
+    if (/^Paint$|PaintImage/.test(name)) {
+      const rect = rectFrom(data.clip || data.clipRect || data.rect || data.paintRect || data.layerRect);
+      if (rect && paintRegions.length < 250) {
+        paintRegions.push({
+          timeMs: Number(startMs.toFixed(2)),
+          durationMs: Number(durationMs.toFixed(3)),
+          layerId: String(data.layerId || data.layer_id || ''),
+          ...rect
+        });
+      }
+    }
+    if (/Screenshot/.test(name)) {
+      const snapshot = data.snapshot || args.snapshot;
+      if (typeof snapshot === 'string' && screenshots.length < 24) {
+        screenshots.push(snapshot.startsWith('data:') ? snapshot : 'data:image/jpeg;base64,' + snapshot);
+      }
+    }
+    const stack: unknown[] = [args];
+    let visited = 0;
+    while (stack.length && visited < 3000) {
+      const item = stack.pop();
+      if (!item || typeof item !== 'object') continue;
+      visited += 1;
+      if (Array.isArray(item)) {
+        item.forEach((child) => { if (child && typeof child === 'object') stack.push(child); });
+        continue;
+      }
+      const object = item as Record<string, unknown>;
+      if (object.layerId !== undefined && Number.isFinite(Number(object.width)) && Number.isFinite(Number(object.height))) {
+        const id = String(object.layerId);
+        const reasons = Array.isArray(object.compositingReasons) ? object.compositingReasons.map(String) : [];
+        layers.set(id, {
+          id,
+          width: Number(object.width),
+          height: Number(object.height),
+          paintCount: Number.isFinite(Number(object.paintCount)) ? Number(object.paintCount) : null,
+          drawsContent: typeof object.drawsContent === 'boolean' ? object.drawsContent : null,
+          reasons
+        });
+      }
+      Object.entries(object).forEach(([key, child]) => {
+        if (/layer|tree|snapshot/i.test(key) && child && typeof child === 'object') stack.push(child);
+      });
+    }
+  });
+
+  return {
+    sourceName,
+    eventCount: events.length,
+    durationMs: Math.max(0, (endUs - startUs) / 1000),
+    stages: Array.from(totals.entries()).map(([label, value]) => ({ label, durationMs: Number(value.durationMs.toFixed(3)), count: value.count })),
+    paintRegions,
+    layers: Array.from(layers.values()).slice(0, 200),
+    screenshots,
+    frameEventCount: events.filter((event) => frameNames.test(String(event.name || ''))).length
+  };
+}
 type FrameCaptureResult = {
   capturedAt: string;
   durationMs: number;
@@ -139,6 +257,8 @@ export const RealFrameCapture: React.FC = () => {
   const [result, setResult] = useState<FrameCaptureResult | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [traceResult, setTraceResult] = useState<DevtoolsTraceResult | null>(null);
+  const [traceError, setTraceError] = useState<string | null>(null);
   const stopRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -308,6 +428,21 @@ export const RealFrameCapture: React.FC = () => {
   );
   const targetBudget = 1000 / targetHz;
 
+  const handleTraceFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = parseDevtoolsTrace(await file.text(), file.name);
+      setTraceResult(parsed);
+      setTraceError(null);
+    } catch (caught) {
+      setTraceResult(null);
+      setTraceError(caught instanceof Error ? caught.message : 'Impossible de lire cette trace.');
+    } finally {
+      event.target.value = '';
+    }
+  };
+
   const startCapture = () => {
     setError(null);
     setResult(null);
@@ -346,6 +481,17 @@ export const RealFrameCapture: React.FC = () => {
             <ScanLine className="h-4 w-4" />Capturer pendant {durationMs / 1000} s
           </button>
           {recording && <button type="button" onClick={() => stopRef.current?.()} className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Terminer maintenant</button>}
+        </div>
+        <div className="border-t border-slate-100 pt-4 space-y-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div><p className="text-xs font-bold text-slate-800">Données de diagnostic avancées</p><p className="text-[10px] text-slate-500 mt-1">Importez une trace Performance JSON pour les durées internes et les informations de couches enregistrées par DevTools.</p></div>
+            <label className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Importer une trace DevTools<input type="file" accept=".json,application/json" className="sr-only" onChange={handleTraceFile}/></label>
+          </div>
+          <details className="text-[10px] text-slate-500">
+            <summary className="cursor-pointer font-semibold">Comment exporter la trace depuis Chrome</summary>
+            <p className="mt-2 leading-relaxed">Ouvrez DevTools → Performance, lancez Record, reproduisez l’interaction puis arrêtez l’enregistrement. Activez Screenshots et, pour les détails de couches, Capture settings → Enable advanced paint instrumentation (option coûteuse). Utilisez Download → Save trace puis importez le fichier JSON ici.</p>
+          </details>
+          {traceError && <p role="alert" className="text-xs text-rose-700">{traceError}</p>}
         </div>
         {error && <p role="status" className="text-xs text-rose-700">{error}</p>}
       </header>
@@ -417,6 +563,22 @@ export const RealFrameCapture: React.FC = () => {
           </section>
         </div>
 
+        {traceResult && <section className="rounded-2xl border border-sky-200 bg-white p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2"><div><p className="text-[11px] font-bold uppercase tracking-[0.14em] text-sky-700">Trace DevTools importée</p><h3 className="text-sm font-bold text-slate-900 mt-1 break-all">{traceResult.sourceName}</h3><p className="text-[10px] text-slate-500 mt-1">{traceResult.eventCount.toLocaleString()} événements · {traceResult.durationMs.toFixed(1)} ms de trace · {traceResult.frameEventCount} événements de frame</p></div><button type="button" onClick={() => setTraceResult(null)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600 hover:bg-slate-50">Effacer la trace</button></div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] text-slate-500">Événements Paint</p><p className="font-mono text-xl font-bold text-slate-900">{traceResult.paintRegions.length}</p><p className="text-[10px] text-slate-500">avec rectangle exploitable</p></div>
+            <div className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] text-slate-500">Couches décodées</p><p className="font-mono text-xl font-bold text-slate-900">{traceResult.layers.length}</p><p className="text-[10px] text-slate-500">si incluses dans la trace</p></div>
+            <div className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] text-slate-500">Captures écran</p><p className="font-mono text-xl font-bold text-slate-900">{traceResult.screenshots.length}</p><p className="text-[10px] text-slate-500">frames encodées dans la trace</p></div>
+            <div className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] text-slate-500">Durée de trace</p><p className="font-mono text-xl font-bold text-slate-900">{traceResult.durationMs.toFixed(1)} ms</p><p className="text-[10px] text-slate-500">horodatages CDP / DevTools</p></div>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="rounded-xl border border-slate-200 p-3 space-y-2"><h4 className="text-xs font-bold text-slate-800">Temps par famille d’événements</h4>{traceResult.stages.length ? traceResult.stages.map((stage) => <div key={stage.label} className="flex items-center justify-between gap-3 text-[11px] border-b border-slate-100 py-1.5"><span className="text-slate-600">{stage.label} · {stage.count} événement(s)</span><span className="font-mono font-semibold text-slate-900">{stage.durationMs.toFixed(3)} ms cumulées</span></div>) : <p className="text-[11px] text-slate-500">Aucune durée de rendu reconnue. Ce fichier peut être un export incomplet ou utiliser un format trace différent.</p>}<p className="text-[10px] text-slate-500 leading-relaxed">Les durées cumulées peuvent se chevaucher entre threads : ne les additionnez pas pour calculer le temps d’une frame.</p></div>
+            <div className="rounded-xl border border-slate-200 p-3 space-y-2"><h4 className="text-xs font-bold text-slate-800">Couches compositées</h4>{traceResult.layers.length ? <div className="max-h-64 overflow-auto space-y-1">{traceResult.layers.map((layer) => <div key={layer.id} className="rounded-md bg-slate-50 px-2.5 py-2"><div className="flex items-center justify-between gap-2"><code className="text-[10px] text-slate-700">Layer {layer.id}</code><span className="font-mono text-[10px] text-slate-900">{layer.width} × {layer.height}</span></div><p className="text-[10px] text-slate-500 mt-1">{layer.drawsContent === null ? 'Contenu non précisé' : layer.drawsContent ? 'Dessine du contenu' : 'Couche structurelle'}{layer.paintCount === null ? '' : ' · paint count ' + layer.paintCount}</p>{layer.reasons.length > 0 && <p className="text-[10px] text-teal-700 mt-1">{layer.reasons.join(' · ')}</p>}</div>)}</div> : <p className="text-[11px] text-slate-500">Aucune donnée de couche structurée détectée dans ce fichier. Réenregistrez avec l’instrumentation avancée des peintures et vérifiez que la vue Layers est disponible pour la frame étudiée.</p>}</div>
+          </div>
+          {traceResult.paintRegions.length > 0 && <div className="rounded-xl border border-slate-200 p-3 space-y-2"><h4 className="text-xs font-bold text-slate-800">Rectangles Paint fournis par la trace</h4><div className="max-h-48 overflow-auto space-y-1">{traceResult.paintRegions.slice(0, 80).map((region, index) => <div key={index} className="grid grid-cols-5 gap-2 text-[10px] font-mono border-b border-slate-100 py-1"><span>{region.timeMs.toFixed(1)} ms</span><span>{region.x.toFixed(0)}, {region.y.toFixed(0)}</span><span>{region.width.toFixed(0)} × {region.height.toFixed(0)}</span><span>{region.durationMs.toFixed(3)} ms</span><span>{region.layerId || 'layer n/d'}</span></div>)}</div></div>}
+          {traceResult.screenshots.length > 0 && <div className="space-y-2"><h4 className="text-xs font-bold text-slate-800">Images de frames intégrées</h4><div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{traceResult.screenshots.slice(0, 8).map((src, index) => <img key={index} src={src} alt={'Frame de trace ' + (index + 1)} className="w-full rounded-lg border border-slate-200"/> )}</div></div>}
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[10px] leading-relaxed text-amber-900">Le format d’export DevTools varie selon la version et les options de capture. Les informations absentes du fichier restent marquées comme indisponibles : le visualiseur ne les reconstruit pas par supposition.</div>
+        </section>}
         <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-4 space-y-1">
           <div className="flex items-center gap-2 text-sm font-bold text-amber-950"><AlertTriangle className="h-4 w-4"/>Limites des API Web standard</div>
           <p className="text-xs leading-relaxed text-amber-900">La page peut mesurer la cadence des callbacks rAF, certaines tâches longues, les Layout Shifts, les mutations et la géométrie DOM. Elle ne reçoit pas les durées exactes Style/Layout/Paint par frame, les rectangles de damage réellement repeints, ni le layer tree GPU de Chromium. Les rectangles affichés sont les boîtes DOM mesurées ; les éléments modifiés ne sont pas nécessairement repeints. Les indices de couche sont heuristiques. Pour ces données internes exactes, il faudra un adaptateur Chrome DevTools Protocol (CDP), une extension ou un agent local.</p>
