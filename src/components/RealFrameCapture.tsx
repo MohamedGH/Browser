@@ -48,8 +48,8 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
   const frameNames = /^(BeginFrame|DrawFrame|FramePresented|SubmitCompositorFrame)$/;
   const startTimes = events.map((event) => Number(event.ts)).filter(Number.isFinite);
   const endTimes = events.map((event) => Number(event.ts || 0) + Number(event.dur || 0)).filter(Number.isFinite);
-  const startUs = startTimes.length ? Math.min(...startTimes) : 0;
-  const endUs = endTimes.length ? Math.max(...endTimes) : startUs;
+  const startUs = startTimes.length ? startTimes.reduce((minimum, value) => Math.min(minimum, value), Number.POSITIVE_INFINITY) : 0;
+  const endUs = endTimes.length ? endTimes.reduce((maximum, value) => Math.max(maximum, value), 0) : startUs;
 
   const categoryFor = (name: string): string | null => {
     if (/FunctionCall|EvaluateScript|RunTask|EventDispatch|TimerFire|FireAnimationFrame|V8\.Execute|Microtask/.test(name)) return 'JavaScript / tâches';
@@ -432,6 +432,7 @@ export const RealFrameCapture: React.FC = () => {
     const file = event.target.files?.[0];
     if (!file) return;
     try {
+      if (file.size > 100 * 1024 * 1024) throw new Error('Trace trop volumineuse (limite 100 Mo). Réduisez la durée de l’enregistrement dans DevTools.');
       const parsed = parseDevtoolsTrace(await file.text(), file.name);
       setTraceResult(parsed);
       setTraceError(null);
