@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, ChevronRight, Clock3, Layers, Monitor, Pause, Play, RotateCcw } from 'lucide-react';
+import { RealFrameCapture } from './RealFrameCapture';
 
 type Hz = 60 | 120 | 144;
 type StageId = 'input' | 'js' | 'style' | 'layout' | 'paint' | 'raster' | 'commit' | 'composite' | 'present';
@@ -53,6 +54,7 @@ const artifacts = [
 ] as const;
 
 export const FrameCalculationLab: React.FC = () => {
+  const [view, setView] = useState<'capture' | 'guide'>('capture');
   const [scenarioId,setScenarioId] = useState<ScenarioId>('geometry');
   const [hz,setHz] = useState<Hz>(60);
   const [stageId,setStageId] = useState<StageId>('js');
@@ -83,7 +85,7 @@ export const FrameCalculationLab: React.FC = () => {
   const selectNode=(id:string)=>setNodeId(id);
   const nodeRing=(id:string)=>nodeId===id?'ring-2 ring-sky-500 ring-offset-2':'';
 
-  return <section aria-labelledby="frame-calc-heading" className="space-y-6">
+  return <div className="space-y-4"><div data-frame-capture-ui="true" className="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-2"><button type="button" onClick={() => setView('capture')} aria-pressed={view === 'capture'} className={"rounded-lg px-4 py-2 text-xs font-semibold " + (view === 'capture' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50')}>Capture réelle</button><button type="button" onClick={() => setView('guide')} aria-pressed={view === 'guide'} className={"rounded-lg px-4 py-2 text-xs font-semibold " + (view === 'guide' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50')}>Laboratoire pédagogique</button></div>{view === 'capture' ? <RealFrameCapture /> : <section aria-labelledby="frame-calc-heading" className="space-y-6">
     <header className="rounded-2xl border border-slate-200 bg-white p-5 md:p-7 space-y-5">
       <div className="flex flex-col xl:flex-row xl:items-end xl:justify-between gap-5">
         <div className="max-w-3xl">
@@ -174,5 +176,5 @@ export const FrameCalculationLab: React.FC = () => {
       </div>
     </section>
     <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 flex items-start gap-3"><Monitor className="h-4 w-4 text-slate-500 mt-0.5 shrink-0"/><p className="text-[11px] text-slate-600 leading-relaxed">Le modèle est volontairement simplifié : les détails varient selon le navigateur, la plateforme, le contenu et le chemin de rendu. Il montre les dépendances entre étapes, pas un ordonnancement unique garanti pour toutes les frames.</p></div>
-  </section>;
+  </section> : null}</div>;
 };
