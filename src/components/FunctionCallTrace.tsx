@@ -37,6 +37,7 @@ function previewValue(value: unknown, key = '', seen = new WeakSet<object>(), de
   if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
   if (typeof value === 'symbol') return value.toString();
   if (typeof value === 'function') return '[Function ' + (value.name || 'anonymous') + ']';
+  if (value instanceof Error) return JSON.stringify({ name: value.name, message: value.message });
   if (typeof Node !== 'undefined' && value instanceof Node) {
     if (value instanceof Element) return '[Element <' + value.tagName.toLowerCase() + (value.id ? '#' + value.id : '') + '>]';
     return '[DOM Node]';
