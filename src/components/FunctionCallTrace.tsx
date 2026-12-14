@@ -196,9 +196,10 @@ export const FunctionCallTrace: React.FC = () => {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <div className="rounded-lg bg-slate-50 p-3"><div className="text-[10px] text-slate-500">Appels capturés</div><div className="font-mono text-xl font-bold text-slate-900">{calls.length}</div></div>
         <div className="rounded-lg bg-slate-50 p-3"><div className="text-[10px] text-slate-500">Racines</div><div className="font-mono text-xl font-bold text-slate-900">{calls.filter((call) => call.parentId === null).length}</div></div>
-        <div className="rounded-lg bg-slate-50 p-3"><div className="text-[10px] text-slate-500">Durée cumulée</div><div className="font-mono text-xl font-bold text-slate-900">{calls.reduce((sum, call) => sum + (call.durationMs || 0), 0).toFixed(2)} ms</div></div>
+        <div className="rounded-lg bg-slate-50 p-3"><div className="text-[10px] text-slate-500">Somme des durées imbriquées</div><div className="font-mono text-xl font-bold text-slate-900">{calls.reduce((sum, call) => sum + (call.durationMs || 0), 0).toFixed(2)} ms</div></div>
         <div className="rounded-lg bg-slate-50 p-3"><div className="text-[10px] text-slate-500">Exceptions / rejets</div><div className="font-mono text-xl font-bold text-slate-900">{calls.filter((call) => call.status === 'threw' || call.status === 'rejected').length}</div></div>
       </div>
+      <p className="text-[10px] text-slate-500">La somme inclut les appels parents et enfants : elle peut donc compter deux fois une partie du même temps. Utilisez les durées individuelles pour comparer les fonctions, pas cette somme comme temps mural total.</p>
 
       {calls.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-5 text-center space-y-2">
