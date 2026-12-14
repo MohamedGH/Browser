@@ -381,7 +381,8 @@ export const RealFrameCapture: React.FC = () => {
     const finish = () => {
       if (!active) return;
       const elapsed = Math.max(1, performance.now() - startedAt);
-      const snapshot = captureDomSnapshot();
+      const readSnapshot = window.__RUNTIME_ATLAS_TRACE__?.wrap('captureDomSnapshot', captureDomSnapshot) ?? captureDomSnapshot;
+      const snapshot = readSnapshot();
       const average = frameIntervals.length ? frameIntervals.reduce((sum, value) => sum + value, 0) / frameIntervals.length : 0;
       const median = percentile(frameIntervals, 0.5);
       const p95 = percentile(frameIntervals, 0.95);
@@ -416,9 +417,10 @@ export const RealFrameCapture: React.FC = () => {
       setRecording(false);
     };
 
-    stopRef.current = finish;
+    const tracedFinish = window.__RUNTIME_ATLAS_TRACE__?.wrap('finishFrameCapture', finish) ?? finish;
+    stopRef.current = tracedFinish;
     rafId = window.requestAnimationFrame(onFrame);
-    timerId = window.setTimeout(finish, durationMs);
+    timerId = window.setTimeout(tracedFinish, durationMs);
     return () => {
       cleanup();
       stopRef.current = null;
@@ -442,7 +444,8 @@ export const RealFrameCapture: React.FC = () => {
     if (!file) return;
     try {
       if (file.size > 100 * 1024 * 1024) throw new Error('Trace trop volumineuse (limite 100 Mo). Réduisez la durée de l’enregistrement dans DevTools.');
-      const parsed = parseDevtoolsTrace(await file.text(), file.name);
+      const parseTrace = window.__RUNTIME_ATLAS_TRACE__?.wrap('parseDevtoolsTrace', parseDevtoolsTrace) ?? parseDevtoolsTrace;
+      const parsed = parseTrace(await file.text(), file.name);
       setTraceResult(parsed);
       setTraceError(null);
     } catch (caught) {
