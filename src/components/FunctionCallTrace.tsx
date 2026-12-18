@@ -92,12 +92,11 @@ export const FunctionCallTrace: React.FC = () => {
     const loadPreferences = tracer.wrap('loadPreferences', () =>
       Promise.reject(new Error('Preferences endpoint temporarily unavailable'))
     );
-    const onUserReady = tracer.bind('onUserReady', (user: { id: number; displayName: string }) => ({
-      message: 'Welcome ' + user.displayName,
-      userId: user.id
-    }));
-
     const flow = tracer.runAsync('loadAndRenderPage', function* () {
+      const onUserReady = tracer.bind('onUserReady', (user: { id: number; displayName: string }) => ({
+        message: 'Welcome ' + user.displayName,
+        userId: user.id
+      }));
       const fetched = fetchUser(42);
       const normalized = tracer.then('Promise.then · normalize response', fetched, (user) => normalizeUser(user));
       const user = (yield tracer.await('await · fetch user', normalized)) as ReturnType<typeof normalizeUser>;
@@ -183,6 +182,8 @@ export const FunctionCallTrace: React.FC = () => {
     "trace.queueMicrotask('flush state', flushState);",
     "trace.timeout('refresh timer', refresh, 50);",
     "trace.requestAnimationFrame('render frame', render);",
+  "trace.clearTimeout(timerId); // record cancellation",
+  "trace.clearInterval(intervalId);",
     "trace.listen(button, 'click', 'onClick', handleClick);"
   ].join('\n');
 
