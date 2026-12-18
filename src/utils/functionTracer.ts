@@ -100,6 +100,7 @@ export function createRuntimeAtlasTracer(onUpdate: TraceListener): RuntimeAtlasF
   const listeners = new Set<TraceListener>();
   const promiseNodeIds = new WeakMap<object, number>();
   const scheduledHandles = new Map<string, number>();
+  const activeListeners = new Set<() => void>();
   const handleKey = (kind: 'timer' | 'interval' | 'animation-frame', handle: number) => kind + ':' + handle;
   let asyncVariable: AsyncContextVariableLike | null = null;
   try {
@@ -347,10 +348,16 @@ export function createRuntimeAtlasTracer(onUpdate: TraceListener): RuntimeAtlasF
         runExisting(callbackId, handler, this, [event]);
       };
       target.addEventListener(eventType, listener, options);
-      return () => {
+      let active = true;
+      const remove = () => {
+        if (!active) return;
+        active = false;
         target.removeEventListener(eventType, listener, options);
         if (findNode(registrationId)?.status === 'scheduled') finishNode(registrationId, 'cancelled', 'listener removed');
+        activeListeners.delete(remove);
       };
+      activeListeners.add(remove);
+      return remove;
     },
     eventLoop: <T>(phase: string, callback: () => T, queue = 'event loop'): T => {
       const parentId = currentParentId();
@@ -419,6 +426,7 @@ export function createRuntimeAtlasTracer(onUpdate: TraceListener): RuntimeAtlasF
     },
     snapshot: () => nodes.map((node) => ({ ...node, args: [...node.args] })),
     clear: () => {
+      Array.from(activeListeners).forEach((remove) => remove());
       scheduledHandles.forEach((id, key) => {
         const [kind, rawHandle] = key.split(':');
         const handle = Number(rawHandle);
