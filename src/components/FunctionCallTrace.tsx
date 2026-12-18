@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Activity, ArrowDown, ArrowRight, Braces, Bug, CheckCircle2, GitBranch, Play, Trash2, Zap } from 'lucide-react';
+import { Activity, ArrowDown, ArrowRight, Braces, Bug, GitBranch, Play, Trash2, Zap } from 'lucide-react';
 import {
   createRuntimeAtlasTracer,
   type RuntimeAtlasFunctionTracer,
@@ -272,7 +272,7 @@ export const FunctionCallTrace: React.FC = () => {
                 <div className="grid grid-cols-2 gap-2">
                   <div className="rounded-md bg-white border border-slate-200 p-2"><p className="text-[9px] text-slate-400">Début / planification</p><p className="font-mono text-[11px] text-slate-900">{(selected.startedAt ?? selected.scheduledAt ?? 0).toFixed(3)} ms</p></div>
                   <div className="rounded-md bg-white border border-slate-200 p-2"><p className="text-[9px] text-slate-400">Durée</p><p className="font-mono text-[11px] text-slate-900">{selected.durationMs === null ? 'En attente' : selected.durationMs.toFixed(3) + ' ms'}</p></div>
-                  <div className="rounded-md bg-white border border-slate-200 p-2"><p className="text-[9px] text-slate-400">Parent synchrone</p><p className="text-[10px] font-semibold text-slate-800 break-all">{getParentName(selected,nodes)}</p></div>
+                  <div className="rounded-md bg-white border border-slate-200 p-2"><p className="text-[9px] text-slate-400">Parent causal</p><p className="text-[10px] font-semibold text-slate-800 break-all">{getParentName(selected,nodes)}</p></div>
                   <div className="rounded-md bg-white border border-slate-200 p-2"><p className="text-[9px] text-slate-400">Déclencheur async</p><p className="text-[10px] font-semibold text-slate-800 break-all">{nodes.find((item)=>item.id===selected.asyncParentId)?.name || '—'}</p></div>
                 </div>
                 {selected.phase && <div><p className="text-[10px] text-slate-500">Phase Event Loop</p><p className="text-xs font-semibold text-slate-800">{selected.phase}</p></div>}
