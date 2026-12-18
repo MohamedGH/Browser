@@ -41,8 +41,11 @@ export type RuntimeAtlasFunctionTracer = {
   finally: <T>(name: string, promise: PromiseLike<T>, onFinally: () => unknown) => Promise<T>;
   queueMicrotask: (name: string, callback: () => unknown) => void;
   timeout: (name: string, callback: (...args: any[]) => unknown, delayMs?: number, ...args: any[]) => number;
+  clearTimeout: (handle: number) => void;
   interval: (name: string, callback: (...args: any[]) => unknown, delayMs?: number, ...args: any[]) => number;
+  clearInterval: (handle: number) => void;
   requestAnimationFrame: (name: string, callback: FrameRequestCallback) => number;
+  cancelAnimationFrame: (handle: number) => void;
   listen: (target: EventTarget, eventType: string, name: string, callback: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => () => void;
   eventLoop: <T>(phase: string, callback: () => T, queue?: string) => T;
   runAsync: <T>(name: string, flow: GeneratorFlow<T>, ...args: any[]) => Promise<T>;
@@ -96,6 +99,8 @@ export function createRuntimeAtlasTracer(onUpdate: TraceListener): RuntimeAtlasF
   const syncContext: number[] = [];
   const listeners = new Set<TraceListener>();
   const promiseNodeIds = new WeakMap<object, number>();
+  const scheduledHandles = new Map<string, number>();
+  const handleKey = (kind: 'timer' | 'interval' | 'animation-frame', handle: number) => kind + ':' + handle;
   let asyncVariable: AsyncContextVariableLike | null = null;
   try {
     const AsyncContext = (globalThis as typeof globalThis & { AsyncContext?: AsyncContextNamespaceLike }).AsyncContext;
@@ -270,13 +275,25 @@ export function createRuntimeAtlasTracer(onUpdate: TraceListener): RuntimeAtlasF
         parentId, asyncParentId: parentId, status: 'scheduled', queue: 'task', args: [delayMs, ...args],
         detail: 'Timer programmé ; le callback s’exécutera dans une future tâche.'
       });
-      return window.setTimeout(() => {
+      const handle = window.setTimeout(() => {
+        scheduledHandles.delete(handleKey('timer', handle));
         const callbackId = addNode('callback', name + ' · callback', {
           parentId: id, asyncParentId: id, triggerId: id, args
         });
-        runExisting(callbackId, callback, undefined, args);
-        if (findNode(id)?.status === 'scheduled') finishNode(id, 'returned', 'callback dispatched');
+        try {
+          runExisting(callbackId, callback, undefined, args);
+        } finally {
+          if (findNode(id)?.status === 'scheduled') finishNode(id, 'returned', 'callback dispatched');
+        }
       }, delayMs);
+      scheduledHandles.set(handleKey('timer', handle), id);
+      return handle;
+    },
+    clearTimeout: (handle) => {
+      window.clearTimeout(handle);
+      const id = scheduledHandles.get(handleKey('timer', handle));
+      if (id !== undefined) finishNode(id, 'cancelled', 'timer cleared');
+      scheduledHandles.delete(handleKey('timer', handle));
     },
     interval: (name, callback, delayMs = 0, ...args) => {
       const parentId = currentParentId();
@@ -284,10 +301,18 @@ export function createRuntimeAtlasTracer(onUpdate: TraceListener): RuntimeAtlasF
         parentId, asyncParentId: parentId, status: 'scheduled', queue: 'task', args: [delayMs, ...args],
         detail: 'Intervalle périodique ; chaque tick crée un enfant callback.'
       });
-      return window.setInterval(() => {
+      const handle = window.setInterval(() => {
         const callbackId = addNode('callback', name + ' · tick', { parentId: id, asyncParentId: id, triggerId: id, args });
         runExisting(callbackId, callback, undefined, args);
       }, delayMs);
+      scheduledHandles.set(handleKey('interval', handle), id);
+      return handle;
+    },
+    clearInterval: (handle) => {
+      window.clearInterval(handle);
+      const id = scheduledHandles.get(handleKey('interval', handle));
+      if (id !== undefined) finishNode(id, 'cancelled', 'interval cleared');
+      scheduledHandles.delete(handleKey('interval', handle));
     },
     requestAnimationFrame: (name, callback) => {
       const parentId = currentParentId();
@@ -295,7 +320,18 @@ export function createRuntimeAtlasTracer(onUpdate: TraceListener): RuntimeAtlasF
         parentId, asyncParentId: parentId, status: 'scheduled', queue: 'rendering opportunity',
         detail: 'Callback programmé pour une opportunité de rendu.'
       });
-      return window.requestAnimationFrame((timestamp) => executeScheduled(id, callback, undefined, [timestamp]));
+      const handle = window.requestAnimationFrame((timestamp) => {
+        scheduledHandles.delete(handleKey('animation-frame', handle));
+        executeScheduled(id, callback, undefined, [timestamp]);
+      });
+      scheduledHandles.set(handleKey('animation-frame', handle), id);
+      return handle;
+    },
+    cancelAnimationFrame: (handle) => {
+      window.cancelAnimationFrame(handle);
+      const id = scheduledHandles.get(handleKey('animation-frame', handle));
+      if (id !== undefined) finishNode(id, 'cancelled', 'animation frame cancelled');
+      scheduledHandles.delete(handleKey('animation-frame', handle));
     },
     listen: (target, eventType, name, callback, options) => {
       const parentId = currentParentId();
@@ -382,7 +418,20 @@ export function createRuntimeAtlasTracer(onUpdate: TraceListener): RuntimeAtlasF
       });
     },
     snapshot: () => nodes.map((node) => ({ ...node, args: [...node.args] })),
-    clear: () => { nodes = []; nextId = 1; publish(); },
+    clear: () => {
+      scheduledHandles.forEach((id, key) => {
+        const [kind, rawHandle] = key.split(':');
+        const handle = Number(rawHandle);
+        if (kind === 'timer') window.clearTimeout(handle);
+        else if (kind === 'interval') window.clearInterval(handle);
+        else if (kind === 'animation-frame') window.cancelAnimationFrame(handle);
+        void id;
+      });
+      scheduledHandles.clear();
+      nodes = [];
+      nextId = 1;
+      publish();
+    },
     subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); }
   };
   return tracer;
