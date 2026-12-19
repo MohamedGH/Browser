@@ -119,6 +119,7 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
 
   const selected = useMemo(() => nodes.find((node) => node.id === selectedId) || null, [nodes, selectedId]);
   const selectedPhase = useMemo(() => frameTrace?.phaseEvents.find((event) => event.id === selectedPhaseId) || null, [frameTrace, selectedPhaseId]);
+  const selectNode = (id: number | null) => { setSelectedId(id); setSelectedPhaseId(null); };
   const filteredNodes = useMemo(() => nodes.filter((node) => {
     const matchesFilter = filter === 'all'
       || (filter === 'functions' && node.kind === 'function')
@@ -627,7 +628,7 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
                         const parent = nodes.find((item) => item.id === node.parentId);
                         const left = x;
                         const top = y - graph.nodeHeight / 2;
-                        return <button key={node.id} type="button" onClick={() => setSelectedId(node.id)} aria-pressed={isSelected}
+                        return <button key={node.id} type="button" onClick={() => selectNode(node.id)} aria-pressed={isSelected}
                           title={node.name + ' · ' + KIND_LABEL[node.kind] + ' · ' + statusLabel(node.status)}
                           className={'absolute z-10 rounded-xl border bg-white p-2.5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md ' + (isSelected ? 'border-violet-500 ring-2 ring-violet-200 shadow-md' : 'border-slate-200 hover:border-violet-300') + (isRelated ? '' : ' opacity-25')}
                           style={{ left, top, width: graph.nodeWidth, minHeight: graph.nodeHeight }}>
@@ -683,7 +684,7 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
                                   const left = Math.min(99.5, (start / timelineDuration) * 100);
                                   const width = Math.max(0.7, ((end - start) / timelineDuration) * 100);
                                   const active = selectedId === item.node.id;
-                                  return <button key={item.node.id} type="button" onClick={() => setSelectedId(item.node.id)} title={'#' + item.node.id + ' ' + item.node.name + ' · ' + formatMs(item.end - item.start)}
+                                  return <button key={item.node.id} type="button" onClick={() => selectNode(item.node.id)} title={'#' + item.node.id + ' ' + item.node.name + ' · ' + formatMs(item.end - item.start)}
                                     className={'absolute top-1.5 h-6 overflow-hidden rounded-md px-1.5 text-left text-[9px] font-semibold text-white shadow-sm transition-all hover:brightness-110 ' + KIND_BAR[item.node.kind] + (active ? ' ring-2 ring-violet-900 ring-offset-1 z-10' : '')}
                                     style={{ left: left + '%', width: width + '%', minWidth: '7px' }}>
                                     <span className="block truncate leading-6">{item.node.name}</span>
@@ -747,7 +748,7 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
                                 const width = Math.max(0.45, ((Math.max(item.end, item.start) - item.start) / frameTimeline.duration) * 100);
                                 const isPhase = Boolean(item.phase);
                                 return <button key={item.id} type="button" onClick={() => {
-                                  if (item.node) { setSelectedId(item.node.id); setSelectedPhaseId(null); }
+                                  if (item.node) selectNode(item.node.id);
                                   if (item.phase) { setSelectedId(null); setSelectedPhaseId(item.phase.id); }
                                 }} title={item.phase ? item.phase.name + ' · ' + item.phase.thread + ' · ' + formatMs(item.phase.durationMs) : item.label + ' · ' + formatMs(item.end - item.start)}
                                   className={'absolute top-1.5 h-6 overflow-hidden rounded-md px-1.5 text-left text-[9px] font-semibold text-white shadow-sm transition-all hover:brightness-110 ' + item.color + ((item.node && selectedId === item.node.id) || (item.phase && selectedPhaseId === item.phase.id) ? ' z-10 ring-2 ring-violet-900 ring-offset-1' : '')}
@@ -777,7 +778,7 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
                         </div>
                         <div className="mt-2 space-y-1.5">
                           {column.nodes.length ? column.nodes.slice(0, 10).map((node) => (
-                            <button key={node.id} type="button" onClick={() => setSelectedId(node.id)} className={'block w-full rounded-lg border bg-white p-2 text-left transition-colors ' + (selectedId === node.id ? 'border-violet-400 ring-1 ring-violet-100' : 'border-slate-200 hover:border-violet-300')}>
+                            <button key={node.id} type="button" onClick={() => selectNode(node.id)} className={'block w-full rounded-lg border bg-white p-2 text-left transition-colors ' + (selectedId === node.id ? 'border-violet-400 ring-1 ring-violet-100' : 'border-slate-200 hover:border-violet-300')}>
                               <div className="flex items-center justify-between gap-1"><span className="truncate text-[10px] font-bold text-slate-800">{node.name}</span><span className={'shrink-0 rounded px-1 py-0.5 text-[8px] font-semibold ' + statusStyle(node.status)}>{statusLabel(node.status)}</span></div>
                               <div className="mt-1 flex justify-between gap-1 text-[9px] text-slate-400"><span>{KIND_LABEL[node.kind]}</span><span>#{node.id}</span></div>
                             </button>
@@ -789,7 +790,7 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
                   </div>
                   <div className="rounded-xl border border-orange-200 bg-orange-50/70 p-3">
                     <div className="flex items-center justify-between gap-2"><p className="text-xs font-bold text-orange-950">Points de contrôle Event Loop instrumentés</p><span className="text-[10px] text-orange-700">{filteredNodes.filter((node) => node.kind === 'event-loop').length} marqueur(s)</span></div>
-                    {filteredNodes.some((node) => node.kind === 'event-loop') ? <div className="mt-2 flex flex-wrap gap-2">{filteredNodes.filter((node) => node.kind === 'event-loop').map((node) => <button key={node.id} type="button" onClick={() => setSelectedId(node.id)} className={'rounded-lg border bg-white px-3 py-2 text-left ' + (selectedId === node.id ? 'border-orange-500 ring-1 ring-orange-200' : 'border-orange-100 hover:border-orange-300')}><span className="block text-[10px] font-bold text-slate-800">{node.phase || node.name}</span><span className="mt-0.5 block text-[9px] text-slate-500">{node.queue || 'Phase non précisée'} · #{node.id}</span></button>)}</div> : <p className="mt-1 text-[10px] text-orange-800">Aucun marqueur Event Loop explicite n’a été ajouté par le code instrumenté. Les callbacks tracés restent visibles dans les files ci-dessus.</p>}
+                    {filteredNodes.some((node) => node.kind === 'event-loop') ? <div className="mt-2 flex flex-wrap gap-2">{filteredNodes.filter((node) => node.kind === 'event-loop').map((node) => <button key={node.id} type="button" onClick={() => selectNode(node.id)} className={'rounded-lg border bg-white px-3 py-2 text-left ' + (selectedId === node.id ? 'border-orange-500 ring-1 ring-orange-200' : 'border-orange-100 hover:border-orange-300')}><span className="block text-[10px] font-bold text-slate-800">{node.phase || node.name}</span><span className="mt-0.5 block text-[9px] text-slate-500">{node.queue || 'Phase non précisée'} · #{node.id}</span></button>)}</div> : <p className="mt-1 text-[10px] text-orange-800">Aucun marqueur Event Loop explicite n’a été ajouté par le code instrumenté. Les callbacks tracés restent visibles dans les files ci-dessus.</p>}
                   </div>
                   <p className="text-[10px] leading-relaxed text-slate-500">Après chaque tâche, le navigateur vide la file des microtasks avant une éventuelle opportunité de rendu. Le rendu n’est pas garanti après chaque microtask checkpoint : il dépend du cycle de rendu du navigateur.</p>
                 </div>
