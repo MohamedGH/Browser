@@ -32,6 +32,7 @@ type AsyncContextNamespaceLike = {
 
 export type RuntimeAtlasFunctionTracer = {
   readonly contextMode: 'native-async-context' | 'explicit-fallback';
+  readonly sessionId: string;
   wrap: <T extends (...args: any[]) => any>(name: string, fn: T) => T;
   bind: <T extends (...args: any[]) => any>(name: string, callback: T) => T;
   promise: <T>(name: string, promise: PromiseLike<T>) => Promise<T>;
@@ -110,6 +111,23 @@ export function createRuntimeAtlasTracer(onUpdate: TraceListener): RuntimeAtlasF
     asyncVariable = null;
   }
   const contextMode = asyncVariable ? 'native-async-context' : 'explicit-fallback';
+  const sessionId = 'ra-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9);
+  const markPrefix = 'RuntimeAtlas|' + sessionId + '|';
+  const markNode = (nodeId: number, phase: 'scheduled' | 'start' | 'end') => {
+    try {
+      if (typeof performance !== 'undefined' && typeof performance.mark === 'function') {
+        performance.mark(markPrefix + nodeId + '|' + phase);
+      }
+    } catch { /* User Timing marks are optional; tracing itself must continue. */ }
+  };
+  const clearSessionMarks = () => {
+    try {
+      if (typeof performance === 'undefined') return;
+      performance.getEntriesByType('mark').forEach((entry) => {
+        if (entry.name.startsWith(markPrefix)) performance.clearMarks(entry.name);
+      });
+    } catch { /* Ignore browsers that restrict User Timing access. */ }
+  };
 
   const publish = () => {
     const current = nodes.map((node) => ({ ...node, args: [...node.args] }));
@@ -146,6 +164,7 @@ export function createRuntimeAtlasTracer(onUpdate: TraceListener): RuntimeAtlasF
       args: (options.args ?? []).map((value) => previewTraceValue(value)), detail: options.detail
     };
     nodes = [...nodes, node];
+    markNode(node.id, isScheduled ? 'scheduled' : 'start');
     if (nodes.length > MAX_TRACE_NODES) {
       const removed = nodes.slice(0, nodes.length - MAX_TRACE_NODES);
       const removedIds = new Set(removed.map((item) => item.id));
@@ -166,7 +185,9 @@ export function createRuntimeAtlasTracer(onUpdate: TraceListener): RuntimeAtlasF
     publish();
   };
   const startNode = (id: number) => {
-    if (!findNode(id)) return;
+    const existing = findNode(id);
+    if (!existing) return;
+    if (existing.status !== 'running' || existing.startedAt === null) markNode(id, 'start');
     patchNode(id, { status: 'running', startedAt: Number(performance.now().toFixed(3)) });
   };
   const finishNode = (id: number, status: 'returned' | 'rejected' | 'threw' | 'cancelled', value?: unknown) => {
@@ -174,6 +195,7 @@ export function createRuntimeAtlasTracer(onUpdate: TraceListener): RuntimeAtlasF
     if (!node) return;
     const endedAt = performance.now();
     const startedAt = node.startedAt ?? node.scheduledAt ?? endedAt;
+    markNode(id, 'end');
     patchNode(id, {
       status, endedAt: Number(endedAt.toFixed(3)),
       durationMs: Number(Math.max(0, endedAt - startedAt).toFixed(3)),
@@ -226,6 +248,7 @@ export function createRuntimeAtlasTracer(onUpdate: TraceListener): RuntimeAtlasF
 
   const tracer: RuntimeAtlasFunctionTracer = {
     contextMode,
+    sessionId,
     wrap: <T extends (...args: any[]) => any>(name: string, fn: T): T => {
       if (typeof fn !== 'function') throw new TypeError('Runtime Atlas wrap() attend une fonction.');
       const wrapped = function (this: unknown, ...args: unknown[]) {
@@ -426,6 +449,7 @@ export function createRuntimeAtlasTracer(onUpdate: TraceListener): RuntimeAtlasF
     },
     snapshot: () => nodes.map((node) => ({ ...node, args: [...node.args] })),
     clear: () => {
+      clearSessionMarks();
       Array.from(activeListeners).forEach((remove) => remove());
       scheduledHandles.forEach((id, key) => {
         const [kind, rawHandle] = key.split(':');
