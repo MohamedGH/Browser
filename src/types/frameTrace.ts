@@ -1,0 +1,29 @@
+export type FramePhaseCategory = 'style' | 'layout' | 'paint' | 'raster' | 'compositing';
+
+export type FramePhaseEvent = {
+  id: string;
+  name: string;
+  category: FramePhaseCategory;
+  startTimeMs: number;
+  durationMs: number;
+  thread: string;
+  processId: number | null;
+  threadId: number | null;
+  detail: string;
+};
+
+export type RuntimeNodeTraceMarker = {
+  sessionId: string;
+  nodeId: number;
+  phase: 'scheduled' | 'start' | 'end';
+  timeMs: number;
+};
+
+export type FrameTraceOverlay = {
+  sourceName: string;
+  eventCount: number;
+  durationMs: number;
+  phaseEvents: FramePhaseEvent[];
+  runtimeMarkers: RuntimeNodeTraceMarker[];
+  runtimeSessionIds: string[];
+};
