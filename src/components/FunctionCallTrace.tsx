@@ -367,6 +367,7 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
         element.style.borderRadius = isExpanded ? '28px' : '12px';
         element.style.boxShadow = isExpanded ? '0 16px 36px rgba(76, 29, 149, .20)' : '0 4px 12px rgba(8, 145, 178, .12)';
         element.style.transform = isExpanded ? 'translate3d(12px, 0, 0)' : 'translate3d(0, 0, 0)';
+        element.style.willChange = 'transform';
         element.textContent = isExpanded ? 'Frame modifiée · géométrie + dessin + transformation' : 'Frame initiale · relancer pour modifier';
       });
       updatePreview(target, expanded);
@@ -555,7 +556,7 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
             <button type="button" onClick={runFrameDemo} disabled={!tracer} className="shrink-0 rounded-lg bg-sky-700 px-3 py-2.5 text-xs font-semibold text-white hover:bg-sky-800 disabled:opacity-50">Générer une frame réelle</button>
           </div>
           <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3">
-            <div ref={frameDemoRef} data-expanded="false" className="flex max-w-full items-center justify-center rounded-xl border border-sky-200 px-4 py-4 text-center text-xs font-semibold text-sky-950 shadow-sm transition-none" style={{ width: 'min(100%, 250px)', minHeight: '72px', backgroundColor: '#cffafe', boxShadow: '0 4px 12px rgba(8, 145, 178, .12)', transform: 'translate3d(0, 0, 0)' }}>Frame initiale · relancer pour modifier</div>
+            <div ref={frameDemoRef} data-expanded="false" className="flex max-w-full items-center justify-center rounded-xl border border-sky-200 px-4 py-4 text-center text-xs font-semibold text-sky-950 shadow-sm transition-none" style={{ width: 'min(100%, 250px)', minHeight: '72px', backgroundColor: '#cffafe', boxShadow: '0 4px 12px rgba(8, 145, 178, .12)', transform: 'translate3d(0, 0, 0)', willChange: 'transform' }}>Frame initiale · relancer pour modifier</div>
           </div>
         </div>
       )}
@@ -567,7 +568,7 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
           <p className="text-sm text-slate-500 max-w-2xl mx-auto">Lancez la démo pour construire un graphe réel avec embranchements, attentes, reprises, rejets, microtasks, timer, événement et requestAnimationFrame. Vous pourrez ensuite tracer vos propres fonctions avec l’API Runtime Atlas.</p>
           <button type="button" onClick={runDemo} disabled={!tracer} className="inline-flex items-center gap-2 rounded-lg bg-violet-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-800 disabled:opacity-50"><Play className="h-3.5 w-3.5"/>Voir un exemple d’exécution</button>
         </div>
-      ) : filteredNodes.length === 0 ? (
+      ) : filteredNodes.length === 0 && view !== 'frame' ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center">
           <p className="text-sm font-bold text-slate-800">Aucun événement ne correspond à cette recherche</p>
           <p className="mt-1 text-xs text-slate-500">Modifiez le texte ou réinitialisez les filtres pour retrouver les appels tracés.</p>
