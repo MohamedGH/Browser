@@ -26,4 +26,5 @@ export type FrameTraceOverlay = {
   phaseEvents: FramePhaseEvent[];
   runtimeMarkers: RuntimeNodeTraceMarker[];
   runtimeSessionIds: string[];
+  frameEventCount: number;
 };
