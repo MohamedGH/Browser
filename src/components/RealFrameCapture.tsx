@@ -54,20 +54,20 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
   const endUs = endTimes.length ? endTimes.reduce((maximum, value) => Math.max(maximum, value), 0) : startUs;
 
   const phaseFor = (name: string): FramePhaseCategory | null => {
-    if (/RecalculateStyle|UpdateLayoutTree|StyleRecalc/.test(name)) return 'style';
+    if (/Recalculate\\s*Style|UpdateLayoutTree|StyleRecalc|ScheduleStyleRecalculation/.test(name)) return 'style';
     if (/^Layout$|LayoutTreeUpdate|PerformLayout/.test(name)) return 'layout';
-    if (/^Paint$|PaintImage|PaintArtifact|PrePaint/.test(name)) return 'paint';
+    if (/^Paint$|PaintImage|PaintArtifact|PrePaint|PaintLayer/.test(name)) return 'paint';
     if (/RasterTask|Rasterize|RasterBuffer|TileTask/.test(name)) return 'raster';
-    if (/CompositeLayers|Commit|ActivateLayerTree|DrawFrame|SubmitCompositorFrame|PrepareTiles|UpdateLayerTree/.test(name)) return 'compositing';
+    if (/CompositeLayers|Commit|ActivateLayerTree|DrawFrame|SubmitCompositorFrame|PrepareTiles|UpdateLayerTree|Layerize/.test(name)) return 'compositing';
     return null;
   };
   const categoryFor = (name: string): string | null => {
     if (/FunctionCall|EvaluateScript|RunTask|EventDispatch|TimerFire|FireAnimationFrame|V8\.Execute|Microtask/.test(name)) return 'JavaScript / tâches';
-    if (/RecalculateStyle|UpdateLayoutTree|StyleRecalc/.test(name)) return 'Recalcul des styles';
+    if (/Recalculate\\s*Style|UpdateLayoutTree|StyleRecalc|ScheduleStyleRecalculation/.test(name)) return 'Recalcul des styles';
     if (/^Layout$|LayoutTreeUpdate|PerformLayout/.test(name)) return 'Layout';
     if (/^Paint$|PaintImage|PaintArtifact/.test(name)) return 'Paint';
     if (/RasterTask|Rasterize|RasterBuffer|TileTask/.test(name)) return 'Rasterisation';
-    if (/CompositeLayers|Commit|ActivateLayerTree|DrawFrame|SubmitCompositorFrame|PrepareTiles|UpdateLayerTree/.test(name)) return 'Composition / commit';
+    if (/CompositeLayers|Commit|ActivateLayerTree|DrawFrame|SubmitCompositorFrame|PrepareTiles|UpdateLayerTree|Layerize/.test(name)) return 'Composition / commit';
     return null;
   };
   const traceStrings = (value: unknown, output: string[] = [], depth = 0): string[] => {
