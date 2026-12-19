@@ -39,7 +39,7 @@ const KIND_BAR: Record<TraceNodeKind, string> = {
 type Filter = 'all' | 'functions' | 'async' | 'loop';
 type ViewMode = 'graph' | 'timeline' | 'loop';
 type PositionedNode = { node: TraceNode; x: number; y: number; depth: number };
-type GraphEdge = { from: number; to: number; x1: number; y1: number; x2: number; y2: number; relation: 'parent' | 'trigger' };
+type GraphEdge = { from: number; to: number; x1: number; y1: number; x2: number; y2: number; relation: 'parent' | 'async' | 'trigger' };
 type TimelineItem = { node: TraceNode; lane: string; row: number; start: number; end: number };
 type TimelineLane = { id: string; label: string; items: TimelineItem[]; rows: number };
 
@@ -177,6 +177,11 @@ export const FunctionCallTrace: React.FC = () => {
       if (parent) edges.push({
         from: parent.node.id, to: item.node.id,
         x1: parent.x + nodeWidth, y1: parent.y, x2: item.x, y2: item.y, relation: 'parent'
+      });
+      const asyncParent = item.node.asyncParentId === null ? undefined : positions.get(item.node.asyncParentId);
+      if (asyncParent && item.node.asyncParentId !== item.node.parentId && item.node.asyncParentId !== item.node.triggerId) edges.push({
+        from: asyncParent.node.id, to: item.node.id,
+        x1: asyncParent.x + nodeWidth, y1: asyncParent.y, x2: item.x, y2: item.y, relation: 'async'
       });
       const trigger = item.node.triggerId === null ? undefined : positions.get(item.node.triggerId);
       if (trigger && item.node.triggerId !== item.node.parentId) edges.push({
@@ -425,6 +430,12 @@ export const FunctionCallTrace: React.FC = () => {
           <p className="text-sm text-slate-500 max-w-2xl mx-auto">Lancez la démo pour construire un graphe réel avec embranchements, attentes, reprises, rejets, microtasks, timer, événement et requestAnimationFrame. Vous pourrez ensuite tracer vos propres fonctions avec l’API Runtime Atlas.</p>
           <button type="button" onClick={runDemo} disabled={!tracer} className="inline-flex items-center gap-2 rounded-lg bg-violet-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-800 disabled:opacity-50"><Play className="h-3.5 w-3.5"/>Voir un exemple d’exécution</button>
         </div>
+      ) : filteredNodes.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center">
+          <p className="text-sm font-bold text-slate-800">Aucun événement ne correspond à cette recherche</p>
+          <p className="mt-1 text-xs text-slate-500">Modifiez le texte ou réinitialisez les filtres pour retrouver les appels tracés.</p>
+          <button type="button" onClick={() => { setQuery(''); setFilter('all'); }} className="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">Réinitialiser la recherche</button>
+        </div>
       ) : (
         <>
           <div className="grid grid-cols-1 2xl:grid-cols-12 gap-4 items-start">
@@ -435,7 +446,7 @@ export const FunctionCallTrace: React.FC = () => {
                     {view === 'graph' ? 'Graphe des dépendances et de la causalité' : view === 'timeline' ? 'Chronologie multi-files' : 'Parcours dans la boucle d’événements'}
                   </h4>
                   <p className="text-[10px] text-slate-500 mt-0.5">
-                    {view === 'graph' ? 'Les liens pleins montrent le parent causal ; les liens pointillés indiquent un déclencheur asynchrone.' : view === 'timeline' ? 'Chaque ligne représente une famille d’exécution ; les barres sont positionnées selon les horodatages mesurés.' : 'Vue pédagogique des files concernées par les événements effectivement tracés.'}
+                    {view === 'graph' ? 'Liens pleins : parent causal · pointillés bleus : contexte asynchrone · tirets orange : déclencheur.' : view === 'timeline' ? 'Chaque ligne représente une famille d’exécution ; les barres sont positionnées selon les horodatages mesurés.' : 'Vue pédagogique des files concernées par les événements effectivement tracés.'}
                   </p>
                 </div>
                 {view !== 'loop' && <div className="flex items-center gap-1.5 self-end sm:self-auto">
@@ -467,8 +478,8 @@ export const FunctionCallTrace: React.FC = () => {
                           const middle = (edge.x1 + edge.x2) / 2;
                           return <path key={edge.relation + '-' + edge.from + '-' + edge.to}
                             d={'M ' + edge.x1 + ' ' + edge.y1 + ' C ' + middle + ' ' + edge.y1 + ', ' + middle + ' ' + edge.y2 + ', ' + edge.x2 + ' ' + edge.y2}
-                            fill="none" stroke={active ? '#7c3aed' : edge.relation === 'trigger' ? '#d97706' : '#a8b4c5'}
-                            strokeWidth={active ? 2.4 : 1.5} strokeDasharray={edge.relation === 'trigger' ? '5 5' : undefined}
+                            fill="none" stroke={active ? '#7c3aed' : edge.relation === 'trigger' ? '#d97706' : edge.relation === 'async' ? '#0284c7' : '#a8b4c5'}
+                            strokeWidth={active ? 2.4 : 1.5} strokeDasharray={edge.relation === 'trigger' ? '5 5' : edge.relation === 'async' ? '2 4' : undefined}
                             opacity={selectedId !== null && !active ? 0.22 : 0.9} markerEnd={active ? 'url(#trace-arrow-active)' : 'url(#trace-arrow)'}/>;
                         })}
                       </svg>
@@ -497,7 +508,7 @@ export const FunctionCallTrace: React.FC = () => {
                     </div>
                   </div>
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
-                    <span>{graph.nodes.length} nœuds affichés · {graph.edges.filter((edge) => edge.relation === 'parent').length} relations parent-enfant · {graph.edges.filter((edge) => edge.relation === 'trigger').length} déclencheurs</span>
+                    <span>{graph.nodes.length} nœuds affichés · {graph.edges.filter((edge) => edge.relation === 'parent').length} relations parent-enfant · {graph.edges.filter((edge) => edge.relation === 'async').length} contextes async · {graph.edges.filter((edge) => edge.relation === 'trigger').length} déclencheurs</span>
                     <span>Survolez un nœud pour son résumé ; cliquez pour isoler sa chaîne causale.</span>
                   </div>
                 </div>
