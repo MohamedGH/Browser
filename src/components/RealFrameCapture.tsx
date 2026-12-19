@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, AlertTriangle, Box, Clock3, Layers3, MousePointer2, RefreshCw, ScanLine } from 'lucide-react';
 import { FunctionCallTrace } from './FunctionCallTrace';
+import type { FramePhaseCategory, FramePhaseEvent, FrameTraceOverlay, RuntimeNodeTraceMarker } from '../types/frameTrace';
 
 type CapturedNode = {
   id: string;
@@ -27,15 +28,12 @@ type CaptureEvent = { type: string; name: string; startTime: number; duration: n
 type TraceStage = { label: string; durationMs: number; count: number };
 type TracePaintRegion = { timeMs: number; durationMs: number; layerId: string; x: number; y: number; width: number; height: number };
 type TraceLayer = { id: string; width: number; height: number; offsetX: number | null; offsetY: number | null; paintCount: number | null; drawsContent: boolean | null; reasons: string[] };
-type DevtoolsTraceResult = {
-  sourceName: string;
-  eventCount: number;
-  durationMs: number;
+type DevtoolsTraceResult = FrameTraceOverlay & {
   stages: TraceStage[];
+  frameEventCount: number;
   paintRegions: TracePaintRegion[];
   layers: TraceLayer[];
   screenshots: string[];
-  frameEventCount: number;
 };
 function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceResult {
   const root = JSON.parse(source) as Record<string, unknown>;
@@ -46,20 +44,39 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
   const paintRegions: TracePaintRegion[] = [];
   const screenshots: string[] = [];
   const layers = new Map<string, TraceLayer>();
+  const phaseEvents: FramePhaseEvent[] = [];
+  const runtimeMarkers: RuntimeNodeTraceMarker[] = [];
+  const runtimeSessionIds = new Set<string>();
   const frameNames = /^(BeginFrame|DrawFrame|FramePresented|SubmitCompositorFrame)$/;
   const startTimes = events.map((event) => Number(event.ts)).filter(Number.isFinite);
   const endTimes = events.map((event) => Number(event.ts || 0) + Number(event.dur || 0)).filter(Number.isFinite);
   const startUs = startTimes.length ? startTimes.reduce((minimum, value) => Math.min(minimum, value), Number.POSITIVE_INFINITY) : 0;
   const endUs = endTimes.length ? endTimes.reduce((maximum, value) => Math.max(maximum, value), 0) : startUs;
 
+  const phaseFor = (name: string): FramePhaseCategory | null => {
+    if (/RecalculateStyle|UpdateLayoutTree|StyleRecalc/.test(name)) return 'style';
+    if (/^Layout$|LayoutTreeUpdate|PerformLayout/.test(name)) return 'layout';
+    if (/^Paint$|PaintImage|PaintArtifact|PrePaint/.test(name)) return 'paint';
+    if (/RasterTask|Rasterize|RasterBuffer|TileTask/.test(name)) return 'raster';
+    if (/CompositeLayers|Commit|ActivateLayerTree|DrawFrame|SubmitCompositorFrame|PrepareTiles|UpdateLayerTree/.test(name)) return 'compositing';
+    return null;
+  };
   const categoryFor = (name: string): string | null => {
     if (/FunctionCall|EvaluateScript|RunTask|EventDispatch|TimerFire|FireAnimationFrame|V8\.Execute|Microtask/.test(name)) return 'JavaScript / tâches';
     if (/RecalculateStyle|UpdateLayoutTree|StyleRecalc/.test(name)) return 'Recalcul des styles';
     if (/^Layout$|LayoutTreeUpdate|PerformLayout/.test(name)) return 'Layout';
     if (/^Paint$|PaintImage|PaintArtifact/.test(name)) return 'Paint';
     if (/RasterTask|Rasterize|RasterBuffer|TileTask/.test(name)) return 'Rasterisation';
-    if (/CompositeLayers|Commit|ActivateLayerTree|DrawFrame|SubmitCompositorFrame/.test(name)) return 'Composition / commit';
+    if (/CompositeLayers|Commit|ActivateLayerTree|DrawFrame|SubmitCompositorFrame|PrepareTiles|UpdateLayerTree/.test(name)) return 'Composition / commit';
     return null;
+  };
+  const traceStrings = (value: unknown, output: string[] = [], depth = 0): string[] => {
+    if (depth > 8 || output.length > 200) return output;
+    if (typeof value === 'string') { output.push(value); return output; }
+    if (!value || typeof value !== 'object') return output;
+    if (Array.isArray(value)) value.slice(0, 200).forEach((item) => traceStrings(item, output, depth + 1));
+    else Object.values(value as Record<string, unknown>).slice(0, 200).forEach((item) => traceStrings(item, output, depth + 1));
+    return output;
   };
   const rectFrom = (value: unknown): { x: number; y: number; width: number; height: number } | null => {
     if (!value || typeof value !== 'object') return null;
@@ -76,6 +93,36 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
     const durationMs = Math.max(0, Number(event.dur || 0) / 1000);
     const startMs = (Number(event.ts || 0) - startUs) / 1000;
     const category = categoryFor(name);
+    const phaseCategory = phaseFor(name);
+    if (phaseCategory && durationMs > 0 && phaseEvents.length < 1800) {
+      const argsForPhase = event.args && typeof event.args === 'object' ? event.args as Record<string, unknown> : {};
+      const dataForPhase = argsForPhase.data && typeof argsForPhase.data === 'object' ? argsForPhase.data as Record<string, unknown> : argsForPhase;
+      const threadName = String(dataForPhase.thread_name || dataForPhase.threadName || (event.tid !== undefined ? 'Thread ' + event.tid : event.cat || 'Chromium'));
+      phaseEvents.push({
+        id: String(event.pid || 'p') + '-' + String(event.tid || 't') + '-' + String(event.ts || 0) + '-' + name,
+        name,
+        category: phaseCategory,
+        startTimeMs: Number(startMs.toFixed(3)),
+        durationMs: Number(durationMs.toFixed(3)),
+        thread: threadName,
+        processId: Number.isFinite(Number(event.pid)) ? Number(event.pid) : null,
+        threadId: Number.isFinite(Number(event.tid)) ? Number(event.tid) : null,
+        detail: String(dataForPhase.detail || dataForPhase.url || dataForPhase.frame || '')
+      });
+    }
+    const markerText = traceStrings(event).join(' ');
+    const markerRegex = /RuntimeAtlas\\|([^|\\s]+)\\|(\\d+)\\|(scheduled|start|end)/g;
+    let markerMatch: RegExpExecArray | null;
+    while ((markerMatch = markerRegex.exec(markerText)) !== null) {
+      const marker: RuntimeNodeTraceMarker = {
+        sessionId: markerMatch[1],
+        nodeId: Number(markerMatch[2]),
+        phase: markerMatch[3] as RuntimeNodeTraceMarker['phase'],
+        timeMs: Number(startMs.toFixed(3))
+      };
+      runtimeMarkers.push(marker);
+      runtimeSessionIds.add(marker.sessionId);
+    }
     if (category && durationMs > 0) {
       const current = totals.get(category) || { durationMs: 0, count: 0 };
       current.durationMs += durationMs;
@@ -136,6 +183,9 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
     sourceName,
     eventCount: events.length,
     durationMs: Math.max(0, (endUs - startUs) / 1000),
+    phaseEvents,
+    runtimeMarkers,
+    runtimeSessionIds: Array.from(runtimeSessionIds),
     stages: Array.from(totals.entries()).map(([label, value]) => ({ label, durationMs: Number(value.durationMs.toFixed(3)), count: value.count })),
     paintRegions,
     layers: Array.from(layers.values()).slice(0, 200),
@@ -502,7 +552,7 @@ export const RealFrameCapture: React.FC = () => {
           </div>
           <details className="text-[10px] text-slate-500">
             <summary className="cursor-pointer font-semibold">Comment exporter la trace depuis Chrome</summary>
-            <p className="mt-2 leading-relaxed">Ouvrez DevTools → Performance, lancez Record, reproduisez l’interaction puis arrêtez l’enregistrement. Activez Screenshots et, pour les détails de couches, Capture settings → Enable advanced paint instrumentation (option coûteuse). Utilisez Download → Save trace puis importez le fichier JSON ici.</p>
+            <p className="mt-2 leading-relaxed">Ouvrez DevTools → Performance, lancez Record dans ce même onglet, puis déclenchez les opérations tracées (bouton de démo Runtime Atlas ou vos fonctions instrumentées). Les marqueurs User Timing RuntimeAtlas relieront les appels et les événements de frame. Arrêtez l’enregistrement et importez le JSON. Activez Screenshots et, pour les détails de couches, Capture settings → Enable advanced paint instrumentation (option coûteuse). Utilisez Download → Save trace puis importez le fichier JSON ici.</p>
           </details>
           {traceError && <p role="alert" className="text-xs text-rose-700">{traceError}</p>}
         </div>
@@ -592,7 +642,7 @@ export const RealFrameCapture: React.FC = () => {
           {traceResult.screenshots.length > 0 && <div className="space-y-2"><h4 className="text-xs font-bold text-slate-800">Images de frames intégrées</h4><div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{traceResult.screenshots.slice(0, 8).map((src, index) => <img key={index} src={src} alt={'Frame de trace ' + (index + 1)} className="w-full rounded-lg border border-slate-200"/> )}</div></div>}
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[10px] leading-relaxed text-amber-900">Le format d’export DevTools varie selon la version et les options de capture. Les informations absentes du fichier restent marquées comme indisponibles : le visualiseur ne les reconstruit pas par supposition.</div>
         </section>}
-        <FunctionCallTrace />
+        <FunctionCallTrace frameTrace={traceResult} />
         <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-4 space-y-1">
           <div className="flex items-center gap-2 text-sm font-bold text-amber-950"><AlertTriangle className="h-4 w-4"/>Limites des API Web standard</div>
           <p className="text-xs leading-relaxed text-amber-900">La page peut mesurer la cadence des callbacks rAF, certaines tâches longues, les Layout Shifts, les mutations et la géométrie DOM. Elle ne reçoit pas les durées exactes Style/Layout/Paint par frame, les rectangles de damage réellement repeints, ni le layer tree GPU de Chromium. Les rectangles affichés sont les boîtes DOM mesurées ; les éléments modifiés ne sont pas nécessairement repeints. Les indices de couche sont heuristiques. Pour ces données internes exactes, il faudra un adaptateur Chrome DevTools Protocol (CDP), une extension ou un agent local.</p>
