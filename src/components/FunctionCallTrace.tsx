@@ -709,7 +709,7 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
                 <div className="p-3 space-y-3">
                   {!frameTrace && <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
                     <p className="text-sm font-bold text-slate-900">Aucune trace de construction de frame importée</p>
-                    <p className="mx-auto mt-1 max-w-2xl text-xs leading-relaxed text-slate-500">Dans ce même onglet, ouvrez Chrome DevTools → Performance et démarrez Record. Lancez ensuite la démo ci-dessus ou une interaction avec vos fonctions instrumentées, arrêtez l’enregistrement puis importez le JSON dans « Capture réelle du rendu ».</p>
+                    <p className="mx-auto mt-1 max-w-2xl text-xs leading-relaxed text-slate-500">Dans ce même onglet, ouvrez Chrome DevTools → Performance et démarrez Record. Cliquez sur « Générer une frame réelle » (ou lancez la démo asynchrone), arrêtez l’enregistrement puis importez le JSON dans « Capture réelle du rendu ».</p>
                   </div>}
                   {frameTrace && !frameSync.sessionMatches && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
                     <p className="text-xs font-bold text-amber-950">Les deux traces ne sont pas synchronisées</p>
