@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Activity, ArrowRight, Braces, Bug, GitBranch, Play, Trash2, Zap } from 'lucide-react';
+import type { FramePhaseCategory, FramePhaseEvent, FrameTraceOverlay } from '../types/frameTrace';
 import {
   createRuntimeAtlasTracer,
   type RuntimeAtlasFunctionTracer,
@@ -37,11 +38,22 @@ const KIND_BAR: Record<TraceNodeKind, string> = {
   'event-loop': 'bg-orange-600'
 };
 type Filter = 'all' | 'functions' | 'async' | 'loop';
-type ViewMode = 'graph' | 'timeline' | 'loop';
+type ViewMode = 'graph' | 'timeline' | 'loop' | 'frame';
+type SynchronizedCall = { node: TraceNode; startTimeMs: number; endTimeMs: number };
+type UnifiedFrameEntry = { id: string; label: string; start: number; end: number; row: number; color: string; node?: TraceNode; phase?: FramePhaseEvent };
+type UnifiedFrameLane = { id: string; label: string; items: UnifiedFrameEntry[]; rows: number };
 type PositionedNode = { node: TraceNode; x: number; y: number; depth: number };
 type GraphEdge = { from: number; to: number; x1: number; y1: number; x2: number; y2: number; relation: 'parent' | 'async' | 'trigger' };
 type TimelineItem = { node: TraceNode; lane: string; row: number; start: number; end: number };
 type TimelineLane = { id: string; label: string; items: TimelineItem[]; rows: number };
+
+const FRAME_PHASES: { id: FramePhaseCategory; label: string; color: string }[] = [
+  { id: 'style', label: 'Style · recalcul des styles', color: 'bg-fuchsia-500' },
+  { id: 'layout', label: 'Layout · géométrie', color: 'bg-sky-500' },
+  { id: 'paint', label: 'Paint · enregistrement graphique', color: 'bg-amber-500' },
+  { id: 'raster', label: 'Raster · tuiles en pixels', color: 'bg-teal-500' },
+  { id: 'compositing', label: 'Compositing · commit / composition', color: 'bg-emerald-600' }
+];
 
 const TIMELINE_LANES = [
   { id: 'stack', label: 'Call Stack' },
@@ -79,13 +91,16 @@ function nodeTime(node: TraceNode): number {
   return node.startedAt ?? node.scheduledAt ?? node.endedAt ?? 0;
 }
 
-export const FunctionCallTrace: React.FC = () => {
+type FunctionCallTraceProps = { frameTrace?: FrameTraceOverlay | null };
+
+export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace = null }) => {
   const [nodes, setNodes] = useState<TraceNode[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
   const [view, setView] = useState<ViewMode>('graph');
   const [query, setQuery] = useState('');
   const [zoom, setZoom] = useState(1);
+  const [selectedPhaseId, setSelectedPhaseId] = useState<string | null>(null);
   const [tracer, setTracer] = useState<RuntimeAtlasFunctionTracer | null>(null);
 
   useEffect(() => {
@@ -102,6 +117,7 @@ export const FunctionCallTrace: React.FC = () => {
   }, []);
 
   const selected = useMemo(() => nodes.find((node) => node.id === selectedId) || null, [nodes, selectedId]);
+  const selectedPhase = useMemo(() => frameTrace?.phaseEvents.find((event) => event.id === selectedPhaseId) || null, [frameTrace, selectedPhaseId]);
   const filteredNodes = useMemo(() => nodes.filter((node) => {
     const matchesFilter = filter === 'all'
       || (filter === 'functions' && node.kind === 'function')
@@ -258,10 +274,90 @@ export const FunctionCallTrace: React.FC = () => {
     return lanes;
   }, [filteredNodes, timelineDuration]);
 
+  const frameSync = useMemo(() => {
+    if (!frameTrace || !tracer) return { sessionMatches: false, matchedMarkerCount: 0, calls: [] as SynchronizedCall[] };
+    const matchingMarkers = frameTrace.runtimeMarkers.filter((marker) => marker.sessionId === tracer.sessionId);
+    const byNode = new Map<number, { scheduled?: number; start?: number; end?: number }>();
+    matchingMarkers.forEach((marker) => {
+      const entry = byNode.get(marker.nodeId) || {};
+      if (marker.phase === 'scheduled') entry.scheduled = entry.scheduled === undefined ? marker.timeMs : Math.min(entry.scheduled, marker.timeMs);
+      if (marker.phase === 'start') entry.start = entry.start === undefined ? marker.timeMs : Math.min(entry.start, marker.timeMs);
+      if (marker.phase === 'end') entry.end = entry.end === undefined ? marker.timeMs : Math.max(entry.end, marker.timeMs);
+      byNode.set(marker.nodeId, entry);
+    });
+    const calls = nodes.flatMap((node) => {
+      const markers = byNode.get(node.id);
+      if (!markers) return [];
+      const startTimeMs = markers.start ?? markers.scheduled ?? markers.end;
+      if (startTimeMs === undefined) return [];
+      const endTimeMs = Math.max(startTimeMs, markers.end ?? startTimeMs);
+      return [{ node, startTimeMs, endTimeMs }];
+    });
+    return {
+      sessionMatches: frameTrace.runtimeSessionIds.includes(tracer.sessionId) && matchingMarkers.length > 0,
+      matchedMarkerCount: calls.length,
+      calls
+    };
+  }, [frameTrace, tracer, nodes]);
+
+  const frameTimeline = useMemo(() => {
+    if (!frameTrace || !frameSync.sessionMatches) return null;
+    const grouped = new Map<string, UnifiedFrameEntry[]>();
+    grouped.set('js', []);
+    grouped.set('async', []);
+    FRAME_PHASES.forEach((phase) => grouped.set(phase.id, []));
+    const syncedById = new Map(frameSync.calls.map((call) => [call.node.id, call]));
+    filteredNodes.forEach((node) => {
+      const call = syncedById.get(node.id);
+      if (!call) return;
+      const lane = node.kind === 'function' ? 'js' : 'async';
+      grouped.get(lane)!.push({
+        id: 'node-' + node.id, label: node.name,
+        start: call.startTimeMs, end: call.endTimeMs, row: 0,
+        color: KIND_BAR[node.kind], node
+      });
+    });
+    frameTrace.phaseEvents.forEach((phase) => {
+      if (query.trim() && ![phase.name, phase.category, phase.thread, phase.detail].join(' ').toLowerCase().includes(query.trim().toLowerCase())) return;
+      const phaseMeta = FRAME_PHASES.find((item) => item.id === phase.category);
+      if (!phaseMeta) return;
+      grouped.get(phase.category)!.push({
+        id: 'phase-' + phase.id, label: phase.name,
+        start: phase.startTimeMs, end: phase.startTimeMs + phase.durationMs,
+        row: 0, color: phaseMeta.color, phase
+      });
+    });
+    const definitions = [
+      { id: 'js', label: 'JavaScript · fonctions instrumentées' },
+      { id: 'async', label: 'JavaScript · Promises, callbacks & tâches' },
+      ...FRAME_PHASES.map((phase) => ({ id: phase.id, label: phase.label }))
+    ];
+    const allEntries = Array.from(grouped.values()).flat();
+    if (!allEntries.length) return { lanes: [] as UnifiedFrameLane[], start: 0, duration: 1 };
+    const start = Math.min(...allEntries.map((item) => item.start));
+    const end = Math.max(...allEntries.map((item) => item.end));
+    const duration = Math.max(0.1, end - start);
+    const lanes: UnifiedFrameLane[] = [];
+    definitions.forEach((definition) => {
+      const items = (grouped.get(definition.id) || []).sort((a, b) => a.start - b.start || a.end - b.end);
+      if (!items.length) return;
+      const rowEnds: number[] = [];
+      items.forEach((item) => {
+        let row = rowEnds.findIndex((previousEnd) => item.start >= previousEnd);
+        if (row === -1) row = rowEnds.length;
+        item.row = row;
+        rowEnds[row] = Math.max(item.end, item.start + duration * 0.003);
+      });
+      lanes.push({ id: definition.id, label: definition.label, items, rows: Math.max(1, rowEnds.length) });
+    });
+    return { lanes, start, duration };
+  }, [frameTrace, frameSync, filteredNodes, query]);
+
   const runDemo = () => {
     if (!tracer) return;
     tracer.clear();
     setSelectedId(null);
+    setSelectedPhaseId(null);
     const fetchUser = tracer.wrap('fetchUser', (userId: number) =>
       Promise.resolve({ id: userId, name: 'Ada Lovelace', roles: ['editor', 'reviewer'] })
     );
@@ -330,6 +426,7 @@ export const FunctionCallTrace: React.FC = () => {
   const clear = () => {
     tracer?.clear();
     setSelectedId(null);
+    setSelectedPhaseId(null);
     setQuery('');
   };
 
@@ -352,7 +449,8 @@ export const FunctionCallTrace: React.FC = () => {
   const viewOptions: { id: ViewMode; label: string; helper: string }[] = [
     { id: 'graph', label: 'Graphe causal', helper: 'Qui déclenche quoi ?' },
     { id: 'timeline', label: 'Chronologie', helper: 'Quand chaque tâche s’exécute ?' },
-    { id: 'loop', label: 'Event Loop', helper: 'Dans quelle file passe-t-elle ?' }
+    { id: 'loop', label: 'Event Loop', helper: 'Dans quelle file passe-t-elle ?' },
+    { id: 'frame', label: 'Frame synchronisée', helper: 'Appels JS + Style / Layout / Paint / GPU' }
   ];
 
   const eventColumns = [
@@ -443,10 +541,10 @@ export const FunctionCallTrace: React.FC = () => {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
                 <div>
                   <h4 className="text-sm font-bold text-slate-900">
-                    {view === 'graph' ? 'Graphe des dépendances et de la causalité' : view === 'timeline' ? 'Chronologie multi-files' : 'Parcours dans la boucle d’événements'}
+                    {view === 'graph' ? 'Graphe des dépendances et de la causalité' : view === 'timeline' ? 'Chronologie multi-files' : view === 'loop' ? 'Parcours dans la boucle d’événements' : 'Construction réelle d’une frame · chronologie unifiée'}
                   </h4>
                   <p className="text-[10px] text-slate-500 mt-0.5">
-                    {view === 'graph' ? 'Liens pleins : parent causal · pointillés bleus : contexte asynchrone · tirets orange : déclencheur.' : view === 'timeline' ? 'Chaque ligne représente une famille d’exécution ; les barres sont positionnées selon les horodatages mesurés.' : 'Vue pédagogique des files concernées par les événements effectivement tracés.'}
+                    {view === 'graph' ? 'Liens pleins : parent causal · pointillés bleus : contexte asynchrone · tirets orange : déclencheur.' : view === 'timeline' ? 'Chaque ligne représente une famille d’exécution ; les barres sont positionnées selon les horodatages mesurés.' : view === 'loop' ? 'Vue pédagogique des files concernées par les événements effectivement tracés.' : 'Les appels sont réalignés avec les événements internes du navigateur grâce aux marqueurs User Timing de la même session.'}
                   </p>
                 </div>
                 {view !== 'loop' && <div className="flex items-center gap-1.5 self-end sm:self-auto">
@@ -566,6 +664,67 @@ export const FunctionCallTrace: React.FC = () => {
                 </div>
               )}
 
+              {view === 'frame' && (
+                <div className="p-3 space-y-3">
+                  {!frameTrace && <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
+                    <p className="text-sm font-bold text-slate-900">Aucune trace de construction de frame importée</p>
+                    <p className="mx-auto mt-1 max-w-2xl text-xs leading-relaxed text-slate-500">Dans ce même onglet, ouvrez Chrome DevTools → Performance et démarrez Record. Lancez ensuite la démo ci-dessus ou une interaction avec vos fonctions instrumentées, arrêtez l’enregistrement puis importez le JSON dans « Capture réelle du rendu ».</p>
+                  </div>}
+                  {frameTrace && !frameSync.sessionMatches && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+                    <p className="text-xs font-bold text-amber-950">Les deux traces ne sont pas synchronisées</p>
+                    <p className="mt-1 text-[11px] leading-relaxed text-amber-900">{frameTrace.phaseEvents.length} événements de rendu ont été décodés dans « {frameTrace.sourceName} », mais aucun marqueur Runtime Atlas de la session actuelle n’a été retrouvé. Aucune superposition temporelle approximative n’est affichée. Refaites l’enregistrement dans ce même onglet, avec la démo lancée pendant que DevTools enregistre.</p>
+                  </div>}
+                  {frameTrace && frameSync.sessionMatches && frameTrace.phaseEvents.length === 0 && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-[11px] text-amber-900">Les appels JavaScript sont synchronisés ({frameSync.matchedMarkerCount} nœuds), mais cette trace ne contient aucun événement Style, Layout, Paint, Raster ou Compositing exploitable. Vérifiez les catégories capturées dans DevTools Performance.</div>}
+                  {frameTrace && frameSync.sessionMatches && frameTrace.phaseEvents.length > 0 && frameTimeline && <>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                      <div className="rounded-lg border border-slate-100 bg-slate-50 p-3"><p className="text-[9px] text-slate-500">Appels JavaScript alignés</p><p className="mt-1 font-mono text-xl font-bold text-slate-950">{frameSync.matchedMarkerCount}</p></div>
+                      <div className="rounded-lg border border-slate-100 bg-slate-50 p-3"><p className="text-[9px] text-slate-500">Événements de rendu</p><p className="mt-1 font-mono text-xl font-bold text-slate-950">{frameTrace.phaseEvents.length}</p></div>
+                      <div className="rounded-lg border border-slate-100 bg-slate-50 p-3"><p className="text-[9px] text-slate-500">Durée de la chronologie</p><p className="mt-1 font-mono text-xl font-bold text-slate-950">{formatMs(frameTimeline.duration)}</p></div>
+                      <div className="rounded-lg border border-slate-100 bg-slate-50 p-3"><p className="text-[9px] text-slate-500">Frames détectées</p><p className="mt-1 font-mono text-xl font-bold text-slate-950">{frameTrace.frameEventCount}</p></div>
+                    </div>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 px-1 text-[10px] text-slate-500">
+                      <span><i className="mr-1.5 inline-block h-2 w-2 rounded-full bg-indigo-500"/>JavaScript</span>
+                      <span><i className="mr-1.5 inline-block h-2 w-2 rounded-full bg-fuchsia-500"/>Style</span>
+                      <span><i className="mr-1.5 inline-block h-2 w-2 rounded-full bg-sky-500"/>Layout</span>
+                      <span><i className="mr-1.5 inline-block h-2 w-2 rounded-full bg-amber-500"/>Paint</span>
+                      <span><i className="mr-1.5 inline-block h-2 w-2 rounded-full bg-teal-500"/>Raster</span>
+                      <span><i className="mr-1.5 inline-block h-2 w-2 rounded-full bg-emerald-600"/>Compositing</span>
+                    </div>
+                    <div className="overflow-x-auto rounded-xl border border-slate-200">
+                      <div style={{ minWidth: Math.round(1120 * zoom) }}>
+                        <div className="flex bg-slate-50">
+                          <div className="w-56 shrink-0 border-r border-slate-200 px-3 py-2 text-[9px] font-bold uppercase tracking-wide text-slate-500">Thread / étape</div>
+                          <div className="relative h-9 flex-1 border-b border-slate-200">
+                            {[0, 1, 2, 3, 4].map((tick) => <div key={tick} className="absolute top-0 h-full border-l border-slate-200" style={{ left: (tick * 25) + '%' }}><span className="absolute left-1 top-2 whitespace-nowrap font-mono text-[9px] text-slate-500">+{(frameTimeline.duration * tick / 4).toFixed(2)} ms</span></div>)}
+                          </div>
+                        </div>
+                        {frameTimeline.lanes.map((lane) => <div key={lane.id} className="flex border-b border-slate-100 last:border-b-0">
+                          <div className="w-56 shrink-0 border-r border-slate-100 bg-white px-3 py-2.5"><p className="text-[10px] font-bold text-slate-800">{lane.label}</p><p className="mt-0.5 text-[9px] text-slate-400">{lane.items.length} événement(s)</p></div>
+                          <div className="min-w-0 flex-1">
+                            {Array.from({ length: lane.rows }, (_, row) => <div key={row} className="relative h-9 border-b border-slate-50 last:border-b-0" style={{ backgroundImage: 'linear-gradient(to right, rgba(148,163,184,.16) 1px, transparent 1px)', backgroundSize: '25% 100%' }}>
+                              {lane.items.filter((item) => item.row === row).map((item) => {
+                                const left = Math.max(0, Math.min(99.5, ((item.start - frameTimeline.start) / frameTimeline.duration) * 100));
+                                const width = Math.max(0.45, ((Math.max(item.end, item.start) - item.start) / frameTimeline.duration) * 100);
+                                const isPhase = Boolean(item.phase);
+                                return <button key={item.id} type="button" onClick={() => {
+                                  if (item.node) { setSelectedId(item.node.id); setSelectedPhaseId(null); }
+                                  if (item.phase) { setSelectedId(null); setSelectedPhaseId(item.phase.id); }
+                                }} title={item.phase ? item.phase.name + ' · ' + item.phase.thread + ' · ' + formatMs(item.phase.durationMs) : item.label + ' · ' + formatMs(item.end - item.start)}
+                                  className={'absolute top-1.5 h-6 overflow-hidden rounded-md px-1.5 text-left text-[9px] font-semibold text-white shadow-sm transition-all hover:brightness-110 ' + item.color + ((item.node && selectedId === item.node.id) || (item.phase && selectedPhaseId === item.phase.id) ? ' z-10 ring-2 ring-violet-900 ring-offset-1' : '')}
+                                  style={{ left: left + '%', width: width + '%', minWidth: '7px' }}>
+                                  <span className="block truncate leading-6">{item.label}</span>
+                                </button>;
+                              })}
+                            </div>)}
+                          </div>
+                        </div>)}
+                      </div>
+                    </div>
+                    <p className="text-[10px] leading-relaxed text-slate-500">Les appels JS et les phases du navigateur utilisent les timestamps du même fichier Chrome Trace. Les événements peuvent se chevaucher entre threads : rasterisation et compositing ne sont pas nécessairement séquentiels.</p>
+                  </>}
+                </div>
+              )}
+
               {view === 'loop' && (
                 <div className="p-4 space-y-4">
                   <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-3">
@@ -598,8 +757,19 @@ export const FunctionCallTrace: React.FC = () => {
             </div>
 
             <aside className="2xl:col-span-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3 2xl:sticky 2xl:top-4">
-              <div className="flex items-center gap-2"><Bug className="h-4 w-4 text-violet-700"/><h4 className="text-sm font-bold text-slate-900">Inspecteur du nœud</h4></div>
-              {selected ? (
+              <div className="flex items-center gap-2"><Bug className="h-4 w-4 text-violet-700"/><h4 className="text-sm font-bold text-slate-900">Inspecteur du nœud / frame</h4></div>
+              {selectedPhase ? (
+                <>
+                  <div><p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{FRAME_PHASES.find((phase) => phase.id === selectedPhase.category)?.label || selectedPhase.category}</p><code className="mt-1 block break-all text-sm font-bold text-slate-950">{selectedPhase.name}</code></div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="rounded-lg border border-slate-200 bg-white p-2"><p className="text-[9px] text-slate-400">Début dans la trace</p><p className="mt-1 font-mono text-[10px] text-slate-900">{formatMs(selectedPhase.startTimeMs)}</p></div>
+                    <div className="rounded-lg border border-slate-200 bg-white p-2"><p className="text-[9px] text-slate-400">Durée mesurée</p><p className="mt-1 font-mono text-[10px] text-slate-900">{formatMs(selectedPhase.durationMs)}</p></div>
+                    <div className="col-span-2 rounded-lg border border-slate-200 bg-white p-2"><p className="text-[9px] text-slate-400">Thread Chromium</p><p className="mt-1 break-all text-[10px] text-slate-900">{selectedPhase.thread}</p></div>
+                    {selectedPhase.detail && <div className="col-span-2 rounded-lg border border-slate-200 bg-white p-2"><p className="text-[9px] text-slate-400">Détail de l’événement</p><p className="mt-1 break-all text-[10px] text-slate-700">{selectedPhase.detail}</p></div>}
+                  </div>
+                  <button type="button" onClick={() => setSelectedPhaseId(null)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-[10px] font-semibold text-slate-600 hover:bg-slate-100">Retour à l’inspecteur JavaScript</button>
+                </>
+              ) : selected ? (
                 <>
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0"><p className="text-[10px] text-slate-500">{KIND_LABEL[selected.kind]} · #{selected.id}</p><code className="mt-1 block break-all text-sm font-bold text-slate-950">{selected.name}</code></div>
@@ -622,7 +792,7 @@ export const FunctionCallTrace: React.FC = () => {
                   {selected.detail && <p className="rounded-lg border border-slate-200 bg-white p-2.5 text-[10px] leading-relaxed text-slate-600">{selected.detail}</p>}
                   <button type="button" onClick={() => setSelectedId(null)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-[10px] font-semibold text-slate-600 hover:bg-slate-100">Désélectionner · afficher tout</button>
                 </>
-              ) : <p className="text-xs leading-relaxed text-slate-500">Cliquez sur un nœud, une barre ou un événement pour examiner ses arguments, son résultat et ses relations parent-enfant.</p>}
+              ) : <p className="text-xs leading-relaxed text-slate-500">Cliquez sur un appel JavaScript ou une phase de frame pour inspecter les arguments, résultats, durées et threads.</p>}
             </aside>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-[10px] text-slate-500">
