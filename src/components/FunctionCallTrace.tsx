@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, ArrowRight, Braces, Bug, GitBranch, Play, Trash2, Zap } from 'lucide-react';
 import type { FramePhaseCategory, FramePhaseEvent, FrameTraceOverlay } from '../types/frameTrace';
 import {
@@ -101,6 +101,7 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
   const [query, setQuery] = useState('');
   const [zoom, setZoom] = useState(1);
   const [selectedPhaseId, setSelectedPhaseId] = useState<string | null>(null);
+  const frameDemoRef = useRef<HTMLDivElement | null>(null);
   const [tracer, setTracer] = useState<RuntimeAtlasFunctionTracer | null>(null);
 
   useEffect(() => {
@@ -353,6 +354,32 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
     return { lanes, start, duration };
   }, [frameTrace, frameSync, filteredNodes, query]);
 
+  const runFrameDemo = () => {
+    if (!tracer || !frameDemoRef.current) return;
+    const target = frameDemoRef.current;
+    const start = tracer.bind('frameDemo: interaction utilisateur', () => {
+      const expanded = target.dataset.expanded !== 'true';
+      const updatePreview = tracer.wrap('frameDemo: modifier style, géométrie et pixels', (element: HTMLDivElement, isExpanded: boolean) => {
+        element.dataset.expanded = String(isExpanded);
+        element.style.width = isExpanded ? 'min(100%, 360px)' : 'min(100%, 250px)';
+        element.style.minHeight = isExpanded ? '112px' : '72px';
+        element.style.backgroundColor = isExpanded ? '#ddd6fe' : '#cffafe';
+        element.style.borderRadius = isExpanded ? '28px' : '12px';
+        element.style.boxShadow = isExpanded ? '0 16px 36px rgba(76, 29, 149, .20)' : '0 4px 12px rgba(8, 145, 178, .12)';
+        element.style.transform = isExpanded ? 'translate3d(12px, 0, 0)' : 'translate3d(0, 0, 0)';
+        element.textContent = isExpanded ? 'Frame modifiée · géométrie + dessin + transformation' : 'Frame initiale · relancer pour modifier';
+      });
+      updatePreview(target, expanded);
+      const scheduleFrame = tracer.wrap('frameDemo: demander la prochaine frame', () => {
+        tracer.requestAnimationFrame('frameDemo: callback requestAnimationFrame', (timestamp) => {
+          tracer.eventLoop('frameDemo: callback avant mise à jour visuelle', () => Number(timestamp.toFixed(2)), 'Animation frame callbacks');
+        });
+      });
+      scheduleFrame();
+    });
+    start();
+  };
+
   const runDemo = () => {
     if (!tracer) return;
     tracer.clear();
@@ -520,6 +547,18 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
           </div>
         </div>
       </div>
+
+      {view === 'frame' && (
+        <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div><p className="text-xs font-bold text-slate-900">Déclencher une vraie mise à jour visuelle</p><p className="mt-1 text-[10px] leading-relaxed text-slate-600">Cette carte modifie le DOM réel : largeur et hauteur (Layout), fond et ombre (Paint), transformation (candidat Compositing). Chrome DevTools enregistrera les phases effectivement exécutées.</p></div>
+            <button type="button" onClick={runFrameDemo} disabled={!tracer} className="shrink-0 rounded-lg bg-sky-700 px-3 py-2.5 text-xs font-semibold text-white hover:bg-sky-800 disabled:opacity-50">Générer une frame réelle</button>
+          </div>
+          <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3">
+            <div ref={frameDemoRef} data-expanded="false" className="flex max-w-full items-center justify-center rounded-xl border border-sky-200 px-4 py-4 text-center text-xs font-semibold text-sky-950 shadow-sm transition-none" style={{ width: 'min(100%, 250px)', minHeight: '72px', backgroundColor: '#cffafe', boxShadow: '0 4px 12px rgba(8, 145, 178, .12)', transform: 'translate3d(0, 0, 0)' }}>Frame initiale · relancer pour modifier</div>
+          </div>
+        </div>
+      )}
 
       {nodes.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-10 text-center space-y-3">
