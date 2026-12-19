@@ -642,12 +642,12 @@ export const RealFrameCapture: React.FC = () => {
           {traceResult.screenshots.length > 0 && <div className="space-y-2"><h4 className="text-xs font-bold text-slate-800">Images de frames intégrées</h4><div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{traceResult.screenshots.slice(0, 8).map((src, index) => <img key={index} src={src} alt={'Frame de trace ' + (index + 1)} className="w-full rounded-lg border border-slate-200"/> )}</div></div>}
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[10px] leading-relaxed text-amber-900">Le format d’export DevTools varie selon la version et les options de capture. Les informations absentes du fichier restent marquées comme indisponibles : le visualiseur ne les reconstruit pas par supposition.</div>
         </section>}
-        <FunctionCallTrace frameTrace={traceResult} />
         <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-4 space-y-1">
           <div className="flex items-center gap-2 text-sm font-bold text-amber-950"><AlertTriangle className="h-4 w-4"/>Limites des API Web standard</div>
-          <p className="text-xs leading-relaxed text-amber-900">La page peut mesurer la cadence des callbacks rAF, certaines tâches longues, les Layout Shifts, les mutations et la géométrie DOM. Elle ne reçoit pas les durées exactes Style/Layout/Paint par frame, les rectangles de damage réellement repeints, ni le layer tree GPU de Chromium. Les rectangles affichés sont les boîtes DOM mesurées ; les éléments modifiés ne sont pas nécessairement repeints. Les indices de couche sont heuristiques. Pour ces données internes exactes, il faudra un adaptateur Chrome DevTools Protocol (CDP), une extension ou un agent local.</p>
+          <p className="text-xs leading-relaxed text-amber-900">Les API Web utilisées par la capture mesurent la cadence rAF, les tâches longues, les Layout Shifts, les mutations et la géométrie DOM. Elles ne donnent pas à une page ordinaire les durées internes exactes Style/Layout/Paint/Raster/Compositing : ces événements sont ajoutés à la chronologie unifiée uniquement lorsqu’ils sont présents dans le fichier Chrome DevTools importé. Les rectangles DOM et indices de couches restent distincts des damages Paint et des couches GPU réellement observés.</p>
         </div>
       </>}
+      <FunctionCallTrace frameTrace={traceResult} />
     </section>
   );
 };
