@@ -111,7 +111,7 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
       });
     }
     const markerText = traceStrings(event).join(' ');
-    const markerRegex = /RuntimeAtlas\\|([^|\\s]+)\\|(\\d+)\\|(scheduled|start|end)/g;
+    const markerRegex = /RuntimeAtlas\|([^|\s]+)\|(\d+)\|(scheduled|start|end)/g;
     let markerMatch: RegExpExecArray | null;
     while ((markerMatch = markerRegex.exec(markerText)) !== null) {
       const marker: RuntimeNodeTraceMarker = {
