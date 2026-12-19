@@ -54,7 +54,7 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
   const endUs = endTimes.length ? endTimes.reduce((maximum, value) => Math.max(maximum, value), 0) : startUs;
 
   const phaseFor = (name: string): FramePhaseCategory | null => {
-    if (/Recalculate\\s*Style|UpdateLayoutTree|StyleRecalc|ScheduleStyleRecalculation/.test(name)) return 'style';
+    if (/Recalculate\s*Style|UpdateLayoutTree|StyleRecalc|ScheduleStyleRecalculation/.test(name)) return 'style';
     if (/^Layout$|LayoutTreeUpdate|PerformLayout/.test(name)) return 'layout';
     if (/^Paint$|PaintImage|PaintArtifact|PrePaint|PaintLayer/.test(name)) return 'paint';
     if (/RasterTask|Rasterize|RasterBuffer|TileTask/.test(name)) return 'raster';
@@ -63,7 +63,7 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
   };
   const categoryFor = (name: string): string | null => {
     if (/FunctionCall|EvaluateScript|RunTask|EventDispatch|TimerFire|FireAnimationFrame|V8\.Execute|Microtask/.test(name)) return 'JavaScript / tâches';
-    if (/Recalculate\\s*Style|UpdateLayoutTree|StyleRecalc|ScheduleStyleRecalculation/.test(name)) return 'Recalcul des styles';
+    if (/Recalculate\s*Style|UpdateLayoutTree|StyleRecalc|ScheduleStyleRecalculation/.test(name)) return 'Recalcul des styles';
     if (/^Layout$|LayoutTreeUpdate|PerformLayout/.test(name)) return 'Layout';
     if (/^Paint$|PaintImage|PaintArtifact/.test(name)) return 'Paint';
     if (/RasterTask|Rasterize|RasterBuffer|TileTask/.test(name)) return 'Rasterisation';
