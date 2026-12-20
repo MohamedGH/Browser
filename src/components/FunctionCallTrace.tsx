@@ -312,7 +312,7 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
     grouped.set('js', []);
     grouped.set('async', []);
     const phaseLaneDefinitions = new Map<string, { id: string; label: string; order: number }>();
-    const phaseOrder = new Map(FRAME_PHASES.map((phase, index) => [phase.id, index]));
+    const phaseOrder = new Map<FramePhaseCategory, number>(FRAME_PHASES.map((phase, index) => [phase.id, index] as const));
     const syncedById = new Map(frameSync.calls.map((call) => [call.node.id, call]));
     filteredNodes.forEach((node) => {
       const call = syncedById.get(node.id);
@@ -400,7 +400,7 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
     const phases = frameTrace.phaseEvents.filter((phase) => Math.abs(phase.startTimeMs - selectedFrameMarker.timeMs) <= 50)
       .sort((a, b) => Math.abs(a.startTimeMs - selectedFrameMarker.timeMs) - Math.abs(b.startTimeMs - selectedFrameMarker.timeMs))
       .slice(0, 6);
-    const calls = frameSync.calls.filter((call) => call.startTimeMs <= selectedFrameMarker.timeMs && selectedFrameMarker.timeMs - call.endTimeMs <= 50)
+    const calls = frameSync.calls.filter((call) => call.startTimeMs <= selectedFrameMarker.timeMs && call.endTimeMs <= selectedFrameMarker.timeMs && selectedFrameMarker.timeMs - call.endTimeMs <= 50)
       .sort((a, b) => b.endTimeMs - a.endTimeMs).slice(0, 4);
     return { phases, calls };
   }, [selectedFrameMarker, frameTrace, frameSync]);
