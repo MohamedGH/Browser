@@ -773,7 +773,8 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
                       <div className="rounded-lg border border-slate-100 bg-slate-50 p-3"><p className="text-[9px] text-slate-500">Appels JavaScript alignés</p><p className="mt-1 font-mono text-xl font-bold text-slate-950">{frameSync.matchedMarkerCount}</p></div>
                       <div className="rounded-lg border border-slate-100 bg-slate-50 p-3"><p className="text-[9px] text-slate-500">Événements de rendu</p><p className="mt-1 font-mono text-xl font-bold text-slate-950">{frameTrace.phaseEvents.length}</p></div>
                       <div className="rounded-lg border border-slate-100 bg-slate-50 p-3"><p className="text-[9px] text-slate-500">Durée de la chronologie</p><p className="mt-1 font-mono text-xl font-bold text-slate-950">{formatMs(frameTimeline.duration)}</p></div>
-                      <div className="rounded-lg border border-slate-100 bg-slate-50 p-3"><p className="text-[9px] text-slate-500">Frames détectées</p><p className="mt-1 font-mono text-xl font-bold text-slate-950">{frameTrace.frameEventCount}</p></div>
+                      <div className="rounded-lg border border-slate-100 bg-slate-50 p-3"><p className="text-[9px] text-slate-500">Threads Chromium</p><p className="mt-1 font-mono text-xl font-bold text-slate-950">{new Set(frameTrace.phaseEvents.map((phase) => String(phase.processId) + ':' + String(phase.threadId))).size}</p></div>
+                      <div className="rounded-lg border border-slate-100 bg-slate-50 p-3"><p className="text-[9px] text-slate-500">Marqueurs de frame</p><p className="mt-1 font-mono text-xl font-bold text-slate-950">{frameTrace.frameMarkers.length}</p></div>
                     </div>
                     <div className="flex flex-wrap gap-x-4 gap-y-1 px-1 text-[10px] text-slate-500">
                       <span><i className="mr-1.5 inline-block h-2 w-2 rounded-full bg-indigo-500"/>JavaScript</span>
@@ -782,6 +783,10 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
                       <span><i className="mr-1.5 inline-block h-2 w-2 rounded-full bg-amber-500"/>Paint</span>
                       <span><i className="mr-1.5 inline-block h-2 w-2 rounded-full bg-teal-500"/>Raster</span>
                       <span><i className="mr-1.5 inline-block h-2 w-2 rounded-full bg-emerald-600"/>Compositing</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {frameTimeline.markers.slice(0, 40).map((marker) => <button key={marker.id} type="button" onClick={() => selectFrameMarker(marker.id)} title={marker.thread + ' · ' + formatMs(marker.timeMs)} className={'rounded-md border px-2 py-1 text-[9px] font-semibold transition-colors ' + (selectedFrameMarkerId === marker.id ? 'border-violet-400 bg-violet-50 text-violet-900' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50')}><span className="font-mono">+{marker.timeMs.toFixed(2)} ms</span> · {marker.name}</button>)}
+                      {frameTimeline.markers.length > 40 && <span className="self-center text-[9px] text-slate-400">+ {frameTimeline.markers.length - 40} marqueurs supplémentaires</span>}
                     </div>
                     <div className="overflow-x-auto rounded-xl border border-slate-200">
                       <div style={{ minWidth: Math.round(1120 * zoom) }}>
@@ -795,13 +800,13 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
                           <div className="w-56 shrink-0 border-r border-slate-100 bg-white px-3 py-2.5"><p className="text-[10px] font-bold text-slate-800">{lane.label}</p><p className="mt-0.5 text-[9px] text-slate-400">{lane.items.length} événement(s)</p></div>
                           <div className="min-w-0 flex-1">
                             {Array.from({ length: lane.rows }, (_, row) => <div key={row} className="relative h-9 border-b border-slate-50 last:border-b-0" style={{ backgroundImage: 'linear-gradient(to right, rgba(148,163,184,.16) 1px, transparent 1px)', backgroundSize: '25% 100%' }}>
+                              {row === 0 && frameTimeline.markers.map((marker) => <div key={marker.id} aria-hidden="true" title={marker.name + ' · ' + formatMs(marker.timeMs)} className={'pointer-events-none absolute inset-y-0 z-0 border-l ' + (selectedFrameMarkerId === marker.id ? 'border-violet-600 border-l-2' : marker.kind === 'begin' ? 'border-slate-400 border-dashed' : marker.kind === 'present' ? 'border-emerald-500' : 'border-slate-300')} style={{ left: Math.max(0, Math.min(99.9, ((marker.timeMs - frameTimeline.start) / frameTimeline.duration) * 100)) + '%' }} />)}
                               {lane.items.filter((item) => item.row === row).map((item) => {
                                 const left = Math.max(0, Math.min(99.5, ((item.start - frameTimeline.start) / frameTimeline.duration) * 100));
                                 const width = Math.max(0.45, ((Math.max(item.end, item.start) - item.start) / frameTimeline.duration) * 100);
-                                const isPhase = Boolean(item.phase);
                                 return <button key={item.id} type="button" onClick={() => {
                                   if (item.node) selectNode(item.node.id);
-                                  if (item.phase) { setSelectedId(null); setSelectedPhaseId(item.phase.id); }
+                                  if (item.phase) selectPhase(item.phase.id);
                                 }} title={item.phase ? item.phase.name + ' · ' + item.phase.thread + ' · ' + formatMs(item.phase.durationMs) : item.label + ' · ' + formatMs(item.end - item.start)}
                                   className={'absolute top-1.5 h-6 overflow-hidden rounded-md px-1.5 text-left text-[9px] font-semibold text-white shadow-sm transition-all hover:brightness-110 ' + item.color + ((item.node && selectedId === item.node.id) || (item.phase && selectedPhaseId === item.phase.id) ? ' z-10 ring-2 ring-violet-900 ring-offset-1' : '')}
                                   style={{ left: left + '%', width: width + '%', minWidth: '7px' }}>
@@ -813,7 +818,11 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
                         </div>)}
                       </div>
                     </div>
-                    <p className="text-[10px] leading-relaxed text-slate-500">Les appels JS et les phases du navigateur utilisent les timestamps du même fichier Chrome Trace. Les événements peuvent se chevaucher entre threads : rasterisation et compositing ne sont pas nécessairement séquentiels.</p>
+                    <p className="text-[10px] leading-relaxed text-slate-500">Les appels JS et les phases du navigateur utilisent les timestamps du même fichier Chrome Trace. Chaque groupe de phase est séparé par thread Chromium : raster et compositing peuvent s’exécuter en parallèle. Les traits verticaux indiquent les marqueurs BeginFrame, DrawFrame, SubmitCompositorFrame ou FramePresented.</p>
+                    {selectedCall && nearbyPhases.length > 0 && <div className="rounded-xl border border-violet-200 bg-violet-50/60 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-[11px] font-bold text-violet-950">Phases de rendu proches de « {selectedCall.node.name} »</p><span className="text-[9px] text-violet-700">proximité temporelle, pas attribution causale</span></div>
+                      <div className="mt-2 flex flex-wrap gap-1.5">{nearbyPhases.map(({ phase, deltaMs }) => <button key={phase.id} type="button" onClick={() => selectPhase(phase.id)} className="rounded-lg border border-violet-100 bg-white px-2.5 py-1.5 text-left hover:border-violet-400"><span className="block text-[10px] font-semibold text-slate-800">{phase.name}</span><span className="mt-0.5 block text-[9px] text-slate-500">{phase.thread} · {deltaMs === 0 ? 'chevauchement' : '+' + deltaMs.toFixed(2) + ' ms'}</span></button>)}</div>
+                    </div>}
                   </>}
                 </div>
               )}
@@ -851,16 +860,26 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
 
             <aside className="2xl:col-span-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3 2xl:sticky 2xl:top-4">
               <div className="flex items-center gap-2"><Bug className="h-4 w-4 text-violet-700"/><h4 className="text-sm font-bold text-slate-900">Inspecteur du nœud / frame</h4></div>
-              {selectedPhase ? (
+              {selectedFrameMarker ? (
+                <>
+                  <div><p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Frontière de frame · {selectedFrameMarker.kind}</p><code className="mt-1 block break-all text-sm font-bold text-slate-950">{selectedFrameMarker.name}</code></div>
+                  <div className="rounded-lg border border-slate-200 bg-white p-2"><p className="text-[9px] text-slate-400">Position dans la trace</p><p className="mt-1 font-mono text-[11px] text-slate-900">{formatMs(selectedFrameMarker.timeMs)}</p><p className="mt-1 text-[10px] text-slate-600">{selectedFrameMarker.thread}</p></div>
+                  {markerContext.calls.length > 0 && <div><p className="mb-1 text-[10px] font-bold text-slate-700">Appels précédents dans les 50 ms</p>{markerContext.calls.map(({ node, startTimeMs, endTimeMs }) => <button key={node.id} type="button" onClick={() => selectNode(node.id)} className="mb-1 block w-full rounded-lg border border-slate-200 bg-white p-2 text-left hover:border-violet-300"><span className="block truncate text-[10px] font-semibold text-slate-800">{node.name}</span><span className="font-mono text-[9px] text-slate-500">{formatMs(endTimeMs - startTimeMs)}</span></button>)}</div>}
+                  {markerContext.phases.length > 0 && <div><p className="mb-1 text-[10px] font-bold text-slate-700">Phases proches</p>{markerContext.phases.map((phase) => <button key={phase.id} type="button" onClick={() => selectPhase(phase.id)} className="mb-1 block w-full rounded-lg border border-slate-200 bg-white p-2 text-left hover:border-violet-300"><span className="block truncate text-[10px] font-semibold text-slate-800">{phase.name}</span><span className="text-[9px] text-slate-500">{phase.thread} · {formatMs(phase.durationMs)}</span></button>)}</div>}
+                  <button type="button" onClick={() => setSelectedFrameMarkerId(null)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-[10px] font-semibold text-slate-600 hover:bg-slate-100">Retour à l’inspecteur JavaScript</button>
+                </>
+              ) : selectedPhase ? (
                 <>
                   <div><p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{FRAME_PHASES.find((phase) => phase.id === selectedPhase.category)?.label || selectedPhase.category}</p><code className="mt-1 block break-all text-sm font-bold text-slate-950">{selectedPhase.name}</code></div>
                   <div className="grid grid-cols-2 gap-2">
                     <div className="rounded-lg border border-slate-200 bg-white p-2"><p className="text-[9px] text-slate-400">Début dans la trace</p><p className="mt-1 font-mono text-[10px] text-slate-900">{formatMs(selectedPhase.startTimeMs)}</p></div>
                     <div className="rounded-lg border border-slate-200 bg-white p-2"><p className="text-[9px] text-slate-400">Durée mesurée</p><p className="mt-1 font-mono text-[10px] text-slate-900">{formatMs(selectedPhase.durationMs)}</p></div>
                     <div className="col-span-2 rounded-lg border border-slate-200 bg-white p-2"><p className="text-[9px] text-slate-400">Thread Chromium</p><p className="mt-1 break-all text-[10px] text-slate-900">{selectedPhase.thread}</p></div>
+                    <div className="col-span-2 rounded-lg border border-slate-200 bg-white p-2"><p className="text-[9px] text-slate-400">Process / thread ID</p><p className="mt-1 font-mono text-[10px] text-slate-700">{selectedPhase.processId ?? '—'} / {selectedPhase.threadId ?? '—'}</p></div>
                     {selectedPhase.detail && <div className="col-span-2 rounded-lg border border-slate-200 bg-white p-2"><p className="text-[9px] text-slate-400">Détail de l’événement</p><p className="mt-1 break-all text-[10px] text-slate-700">{selectedPhase.detail}</p></div>}
                   </div>
-                  <button type="button" onClick={() => setSelectedPhaseId(null)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-[10px] font-semibold text-slate-600 hover:bg-slate-100">Retour à l’inspecteur JavaScript</button>
+                  {nearbyCall && <div className="rounded-lg border border-violet-200 bg-violet-50 p-2.5"><p className="text-[9px] font-bold uppercase tracking-wide text-violet-800">Appel JavaScript proche</p><button type="button" onClick={() => selectNode(nearbyCall.call.node.id)} className="mt-1 block w-full text-left text-[11px] font-semibold text-violet-950 hover:underline">{nearbyCall.call.node.name}</button><p className="mt-0.5 text-[9px] text-violet-700">{nearbyCall.deltaMs === 0 ? 'Intervalles superposés' : nearbyCall.deltaMs.toFixed(2) + ' ms de distance temporelle'}</p><p className="mt-1 text-[9px] text-violet-700">Une proximité temporelle ne prouve pas à elle seule un lien causal.</p></div>}
+                  <button type="button" onClick={() => { setSelectedPhaseId(null); }} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-[10px] font-semibold text-slate-600 hover:bg-slate-100">Retour à l’inspecteur JavaScript</button>
                 </>
               ) : selected ? (
                 <>
@@ -883,6 +902,7 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
                   {selected.result && <div><p className="mb-1 text-[10px] font-bold text-emerald-700">Valeur retournée</p><pre className="overflow-x-auto rounded-lg border border-emerald-200 bg-white p-2 whitespace-pre-wrap break-all text-[10px] text-slate-800">{selected.result}</pre></div>}
                   {selected.error && <div><p className="mb-1 text-[10px] font-bold text-rose-700">Erreur / rejet</p><pre className="overflow-x-auto rounded-lg border border-rose-200 bg-white p-2 whitespace-pre-wrap break-all text-[10px] text-slate-800">{selected.error}</pre></div>}
                   {selected.detail && <p className="rounded-lg border border-slate-200 bg-white p-2.5 text-[10px] leading-relaxed text-slate-600">{selected.detail}</p>}
+                  {nearbyPhases.length > 0 && <div className="rounded-lg border border-violet-200 bg-violet-50 p-2.5"><p className="text-[9px] font-bold uppercase tracking-wide text-violet-800">Phases de rendu proches · ± 50 ms</p><p className="mt-1 text-[9px] text-violet-700">Corrélation temporelle, pas causalité démontrée.</p>{nearbyPhases.map(({ phase, deltaMs }) => <button key={phase.id} type="button" onClick={() => selectPhase(phase.id)} className="mt-1 block w-full rounded-md bg-white px-2 py-1.5 text-left hover:ring-1 hover:ring-violet-300"><span className="block truncate text-[10px] font-semibold text-slate-800">{phase.name}</span><span className="text-[9px] text-slate-500">{phase.thread} · {deltaMs === 0 ? 'chevauche' : '+' + deltaMs.toFixed(2) + ' ms'}</span></button>)}</div>}
                   <button type="button" onClick={() => setSelectedId(null)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-[10px] font-semibold text-slate-600 hover:bg-slate-100">Désélectionner · afficher tout</button>
                 </>
               ) : <p className="text-xs leading-relaxed text-slate-500">Cliquez sur un appel JavaScript ou une phase de frame pour inspecter les arguments, résultats, durées et threads.</p>}
