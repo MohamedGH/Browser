@@ -457,6 +457,9 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
 
   const runFrameDemo = () => {
     if (!tracer || !frameDemoRef.current) return;
+    setSelectedId(null);
+    setSelectedPhaseId(null);
+    setSelectedFrameMarkerId(null);
     const target = frameDemoRef.current;
     const start = tracer.bind('frameDemo: interaction utilisateur', () => {
       const expanded = target.dataset.expanded !== 'true';
@@ -468,7 +471,7 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
         element.style.borderRadius = isExpanded ? '28px' : '12px';
         element.style.boxShadow = isExpanded ? '0 16px 36px rgba(76, 29, 149, .20)' : '0 4px 12px rgba(8, 145, 178, .12)';
         element.style.transform = isExpanded ? 'translate3d(12px, 0, 0)' : 'translate3d(0, 0, 0)';
-        element.style.willChange = 'transform';
+        element.style.willChange = isExpanded ? 'transform' : 'auto';
         element.textContent = isExpanded ? 'Frame modifiée · géométrie + dessin + transformation' : 'Frame initiale · relancer pour modifier';
       });
       updatePreview(target, expanded);
@@ -659,7 +662,7 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
             <button type="button" onClick={runFrameDemo} disabled={!tracer} className="shrink-0 rounded-lg bg-sky-700 px-3 py-2.5 text-xs font-semibold text-white hover:bg-sky-800 disabled:opacity-50">Générer une frame réelle</button>
           </div>
           <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3">
-            <div ref={frameDemoRef} data-expanded="false" className="flex max-w-full items-center justify-center rounded-xl border border-sky-200 px-4 py-4 text-center text-xs font-semibold text-sky-950 shadow-sm transition-none" style={{ width: 'min(100%, 250px)', minHeight: '72px', backgroundColor: '#cffafe', boxShadow: '0 4px 12px rgba(8, 145, 178, .12)', transform: 'translate3d(0, 0, 0)', willChange: 'transform' }}>Frame initiale · relancer pour modifier</div>
+            <div ref={frameDemoRef} data-expanded="false" className="flex max-w-full items-center justify-center rounded-xl border border-sky-200 px-4 py-4 text-center text-xs font-semibold text-sky-950 shadow-sm transition-none" style={{ width: 'min(100%, 250px)', minHeight: '72px', backgroundColor: '#cffafe', boxShadow: '0 4px 12px rgba(8, 145, 178, .12)', transform: 'translate3d(0, 0, 0)', willChange: 'auto' }}>Frame initiale · relancer pour modifier</div>
           </div>
         </div>
       )}
