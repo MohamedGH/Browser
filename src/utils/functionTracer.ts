@@ -113,20 +113,33 @@ export function createRuntimeAtlasTracer(onUpdate: TraceListener): RuntimeAtlasF
   const contextMode = asyncVariable ? 'native-async-context' : 'explicit-fallback';
   const sessionId = 'ra-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9);
   const markPrefix = 'RuntimeAtlas|' + sessionId + '|';
+  const markNamesByNode = new Map<number, Set<string>>();
   const markNode = (nodeId: number, phase: 'scheduled' | 'start' | 'end') => {
+    const name = markPrefix + nodeId + '|' + phase;
     try {
       if (typeof performance !== 'undefined' && typeof performance.mark === 'function') {
-        performance.mark(markPrefix + nodeId + '|' + phase);
+        performance.mark(name);
+        const names = markNamesByNode.get(nodeId) || new Set<string>();
+        names.add(name);
+        markNamesByNode.set(nodeId, names);
       }
     } catch { /* User Timing marks are optional; tracing itself must continue. */ }
   };
+  const clearNodeMarks = (nodeId: number) => {
+    const names = markNamesByNode.get(nodeId);
+    if (!names) return;
+    try { names.forEach((name) => performance.clearMarks(name)); } catch { /* Optional cleanup. */ }
+    markNamesByNode.delete(nodeId);
+  };
   const clearSessionMarks = () => {
     try {
-      if (typeof performance === 'undefined') return;
-      performance.getEntriesByType('mark').forEach((entry) => {
-        if (entry.name.startsWith(markPrefix)) performance.clearMarks(entry.name);
-      });
+      if (typeof performance !== 'undefined') {
+        performance.getEntriesByType('mark').forEach((entry) => {
+          if (entry.name.startsWith(markPrefix)) performance.clearMarks(entry.name);
+        });
+      }
     } catch { /* Ignore browsers that restrict User Timing access. */ }
+    markNamesByNode.clear();
   };
 
   const publish = () => {
@@ -168,6 +181,7 @@ export function createRuntimeAtlasTracer(onUpdate: TraceListener): RuntimeAtlasF
     if (nodes.length > MAX_TRACE_NODES) {
       const removed = nodes.slice(0, nodes.length - MAX_TRACE_NODES);
       const removedIds = new Set(removed.map((item) => item.id));
+      removedIds.forEach(clearNodeMarks);
       nodes = nodes.slice(-MAX_TRACE_NODES).map((item) => ({
         ...item,
         parentId: item.parentId !== null && removedIds.has(item.parentId) ? null : item.parentId,
