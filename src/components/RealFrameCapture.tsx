@@ -55,6 +55,20 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
   const endTimes = events.map((event) => Number(event.ts || 0) + Number(event.dur || 0)).filter(Number.isFinite);
   const startUs = startTimes.length ? startTimes.reduce((minimum, value) => Math.min(minimum, value), Number.POSITIVE_INFINITY) : 0;
   const endUs = endTimes.length ? endTimes.reduce((maximum, value) => Math.max(maximum, value), 0) : startUs;
+  const threadNames = new Map<string, string>();
+  events.forEach((event) => {
+    if (String(event.name || '') !== 'thread_name') return;
+    const args = event.args && typeof event.args === 'object' ? event.args as Record<string, unknown> : {};
+    const data = args.data && typeof args.data === 'object' ? args.data as Record<string, unknown> : args;
+    const name = data.name ?? data.thread_name;
+    if (typeof name === 'string' && name.trim()) threadNames.set(String(event.pid || 'p') + ':' + String(event.tid || 't'), name);
+  });
+  const threadNameFor = (event: Record<string, unknown>, data: Record<string, unknown>): string => {
+    const explicit = data.thread_name || data.threadName;
+    if (typeof explicit === 'string' && explicit.trim()) return explicit;
+    return threadNames.get(String(event.pid || 'p') + ':' + String(event.tid || 't'))
+      || (event.tid !== undefined ? 'Thread ' + event.tid : String(event.cat || 'Chromium'));
+  };
 
   const phaseFor = (name: string): FramePhaseCategory | null => {
     if (/Recalculate\s*Style|UpdateLayoutTree|StyleRecalc|ScheduleStyleRecalculation/.test(name)) return 'style';
@@ -76,7 +90,7 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
     if (phaseEvents.length >= 1800 || durationUs <= 0) return;
     const argsForPhase = event.args && typeof event.args === 'object' ? event.args as Record<string, unknown> : {};
     const dataForPhase = argsForPhase.data && typeof argsForPhase.data === 'object' ? argsForPhase.data as Record<string, unknown> : argsForPhase;
-    const threadName = String(dataForPhase.thread_name || dataForPhase.threadName || (event.tid !== undefined ? 'Thread ' + event.tid : event.cat || 'Chromium'));
+    const threadName = threadNameFor(event, dataForPhase);
     const startTimeMs = (startTimestampUs - startUs) / 1000;
     phaseEvents.push({
       id: String(event.pid || 'p') + '-' + String(event.tid || 't') + '-' + String(startTimestampUs) + '-' + name,
@@ -147,7 +161,7 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
       frameMarkerKeys.add(frameMarkerKey);
       const argsForMarker = event.args && typeof event.args === 'object' ? event.args as Record<string, unknown> : {};
       const dataForMarker = argsForMarker.data && typeof argsForMarker.data === 'object' ? argsForMarker.data as Record<string, unknown> : argsForMarker;
-      const threadName = String(dataForMarker.thread_name || dataForMarker.threadName || (event.tid !== undefined ? 'Thread ' + event.tid : event.cat || 'Chromium'));
+      const threadName = threadNameFor(event, dataForMarker);
       frameMarkers.push({
         id: String(event.pid || 'p') + '-' + String(event.tid || 't') + '-' + String(event.ts || 0) + '-' + name,
         name,
