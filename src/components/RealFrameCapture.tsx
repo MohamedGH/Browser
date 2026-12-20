@@ -46,6 +46,7 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
   const layers = new Map<string, TraceLayer>();
   const phaseEvents: FramePhaseEvent[] = [];
   const frameMarkers: FrameBoundaryMarker[] = [];
+  const frameMarkerKeys = new Set<string>();
   const openPhases = new Map<string, Record<string, unknown>[]>();
   const runtimeMarkers: RuntimeNodeTraceMarker[] = [];
   const runtimeSessionIds = new Set<string>();
@@ -140,7 +141,9 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
       pushPhaseEvent(event, Number(event.ts || 0), Number(event.dur || 0), phaseCategory, name);
     }
     const markerKind = frameKindFor(name);
-    if (markerKind && frameMarkers.length < 500) {
+    const frameMarkerKey = markerKind ? markerKind + ':' + String(event.ts || 0) : '';
+    if (markerKind && !frameMarkerKeys.has(frameMarkerKey) && frameMarkers.length < 500) {
+      frameMarkerKeys.add(frameMarkerKey);
       const argsForMarker = event.args && typeof event.args === 'object' ? event.args as Record<string, unknown> : {};
       const dataForMarker = argsForMarker.data && typeof argsForMarker.data === 'object' ? argsForMarker.data as Record<string, unknown> : argsForMarker;
       const threadName = String(dataForMarker.thread_name || dataForMarker.threadName || (event.tid !== undefined ? 'Thread ' + event.tid : event.cat || 'Chromium'));
