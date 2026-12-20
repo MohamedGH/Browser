@@ -26,7 +26,7 @@ export type FrameBoundaryMarker = {
   thread: string;
   processId: number | null;
   threadId: number | null;
-  kind: 'begin' | 'draw' | 'submit' | 'present' | 'other';
+  kind: 'begin' | 'main-begin' | 'draw' | 'submit' | 'present' | 'other';
 };
 
 export type FrameTraceOverlay = {
