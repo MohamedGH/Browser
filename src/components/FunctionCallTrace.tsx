@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, ArrowRight, Braces, Bug, GitBranch, Play, Trash2, Zap } from 'lucide-react';
-import type { FramePhaseCategory, FramePhaseEvent, FrameTraceOverlay } from '../types/frameTrace';
+import type { FrameBoundaryMarker, FramePhaseCategory, FramePhaseEvent, FrameTraceOverlay } from '../types/frameTrace';
 import {
   createRuntimeAtlasTracer,
   type RuntimeAtlasFunctionTracer,
@@ -101,6 +101,7 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
   const [query, setQuery] = useState('');
   const [zoom, setZoom] = useState(1);
   const [selectedPhaseId, setSelectedPhaseId] = useState<string | null>(null);
+  const [selectedFrameMarkerId, setSelectedFrameMarkerId] = useState<string | null>(null);
   const frameDemoRef = useRef<HTMLDivElement | null>(null);
   const [tracer, setTracer] = useState<RuntimeAtlasFunctionTracer | null>(null);
 
@@ -119,7 +120,10 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
 
   const selected = useMemo(() => nodes.find((node) => node.id === selectedId) || null, [nodes, selectedId]);
   const selectedPhase = useMemo(() => frameTrace?.phaseEvents.find((event) => event.id === selectedPhaseId) || null, [frameTrace, selectedPhaseId]);
-  const selectNode = (id: number | null) => { setSelectedId(id); setSelectedPhaseId(null); };
+  const selectedFrameMarker = useMemo(() => frameTrace?.frameMarkers.find((event) => event.id === selectedFrameMarkerId) || null, [frameTrace, selectedFrameMarkerId]);
+  const selectNode = (id: number | null) => { setSelectedId(id); setSelectedPhaseId(null); setSelectedFrameMarkerId(null); };
+  const selectPhase = (id: string) => { setSelectedId(null); setSelectedPhaseId(id); setSelectedFrameMarkerId(null); };
+  const selectFrameMarker = (id: string) => { setSelectedId(null); setSelectedPhaseId(null); setSelectedFrameMarkerId(id); };
   const filteredNodes = useMemo(() => nodes.filter((node) => {
     const matchesFilter = filter === 'all'
       || (filter === 'functions' && node.kind === 'function')
@@ -307,7 +311,8 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
     const grouped = new Map<string, UnifiedFrameEntry[]>();
     grouped.set('js', []);
     grouped.set('async', []);
-    FRAME_PHASES.forEach((phase) => grouped.set(phase.id, []));
+    const phaseLaneDefinitions = new Map<string, { id: string; label: string; order: number }>();
+    const phaseOrder = new Map(FRAME_PHASES.map((phase, index) => [phase.id, index]));
     const syncedById = new Map(frameSync.calls.map((call) => [call.node.id, call]));
     filteredNodes.forEach((node) => {
       const call = syncedById.get(node.id);
@@ -323,21 +328,31 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
       if (query.trim() && ![phase.name, phase.category, phase.thread, phase.detail].join(' ').toLowerCase().includes(query.trim().toLowerCase())) return;
       const phaseMeta = FRAME_PHASES.find((item) => item.id === phase.category);
       if (!phaseMeta) return;
-      grouped.get(phase.category)!.push({
+      const threadKey = String(phase.processId ?? 'p?') + ':' + String(phase.threadId ?? phase.thread);
+      const laneId = 'phase-' + phase.category + '-' + threadKey;
+      if (!grouped.has(laneId)) grouped.set(laneId, []);
+      phaseLaneDefinitions.set(laneId, {
+        id: laneId,
+        label: phaseMeta.label + ' · ' + phase.thread,
+        order: phaseOrder.get(phase.category) ?? 99
+      });
+      grouped.get(laneId)!.push({
         id: 'phase-' + phase.id, label: phase.name,
         start: phase.startTimeMs, end: phase.startTimeMs + phase.durationMs,
         row: 0, color: phaseMeta.color, phase
       });
     });
     const definitions = [
-      { id: 'js', label: 'JavaScript · fonctions instrumentées' },
-      { id: 'async', label: 'JavaScript · Promises, callbacks & tâches' },
-      ...FRAME_PHASES.map((phase) => ({ id: phase.id, label: phase.label }))
+      { id: 'js', label: 'JavaScript · fonctions instrumentées', order: -2 },
+      { id: 'async', label: 'JavaScript · Promises, callbacks & tâches', order: -1 },
+      ...Array.from(phaseLaneDefinitions.values()).sort((a, b) => a.order - b.order || a.label.localeCompare(b.label))
     ];
     const allEntries = Array.from(grouped.values()).flat();
-    if (!allEntries.length) return { lanes: [] as UnifiedFrameLane[], start: 0, duration: 1 };
-    const start = Math.min(...allEntries.map((item) => item.start));
-    const end = Math.max(...allEntries.map((item) => item.end));
+    const markerTimes = frameTrace.frameMarkers.map((marker) => marker.timeMs);
+    const allTimes = [...allEntries.flatMap((item) => [item.start, item.end]), ...markerTimes];
+    if (!allTimes.length) return { lanes: [] as UnifiedFrameLane[], start: 0, duration: 1, markers: [] as FrameBoundaryMarker[] };
+    const start = Math.min(...allTimes);
+    const end = Math.max(...allTimes);
     const duration = Math.max(0.1, end - start);
     const lanes: UnifiedFrameLane[] = [];
     definitions.forEach((definition) => {
@@ -352,8 +367,43 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
       });
       lanes.push({ id: definition.id, label: definition.label, items, rows: Math.max(1, rowEnds.length) });
     });
-    return { lanes, start, duration };
+    return { lanes, start, duration, markers: frameTrace.frameMarkers.filter((marker) => marker.timeMs >= start && marker.timeMs <= end) };
   }, [frameTrace, frameSync, filteredNodes, query]);
+
+  const selectedCall = useMemo(() => frameSync.calls.find((call) => call.node.id === selectedId) || null, [frameSync, selectedId]);
+  const nearbyPhases = useMemo(() => {
+    if (!selectedCall || !frameTrace) return [] as { phase: FramePhaseEvent; deltaMs: number }[];
+    return frameTrace.phaseEvents.map((phase) => {
+      const phaseEnd = phase.startTimeMs + phase.durationMs;
+      const overlaps = phase.startTimeMs <= selectedCall.endTimeMs && phaseEnd >= selectedCall.startTimeMs;
+      const deltaMs = overlaps ? 0 : phase.startTimeMs > selectedCall.endTimeMs
+        ? phase.startTimeMs - selectedCall.endTimeMs
+        : selectedCall.startTimeMs - phaseEnd;
+      return { phase, deltaMs };
+    }).filter((item) => item.deltaMs <= 50)
+      .sort((a, b) => a.deltaMs - b.deltaMs || a.phase.startTimeMs - b.phase.startTimeMs)
+      .slice(0, 8);
+  }, [selectedCall, frameTrace]);
+  const nearbyCall = useMemo(() => {
+    if (!selectedPhase) return null;
+    return frameSync.calls.map((call) => {
+      const overlaps = call.startTimeMs <= selectedPhase.startTimeMs + selectedPhase.durationMs && call.endTimeMs >= selectedPhase.startTimeMs;
+      const deltaMs = overlaps ? 0 : selectedPhase.startTimeMs > call.endTimeMs
+        ? selectedPhase.startTimeMs - call.endTimeMs
+        : call.startTimeMs - (selectedPhase.startTimeMs + selectedPhase.durationMs);
+      return { call, deltaMs };
+    }).filter((item) => item.deltaMs <= 50)
+      .sort((a, b) => a.deltaMs - b.deltaMs || b.call.endTimeMs - a.call.endTimeMs)[0] || null;
+  }, [frameSync, selectedPhase]);
+  const markerContext = useMemo(() => {
+    if (!selectedFrameMarker || !frameTrace) return { phases: [] as FramePhaseEvent[], calls: [] as SynchronizedCall[] };
+    const phases = frameTrace.phaseEvents.filter((phase) => Math.abs(phase.startTimeMs - selectedFrameMarker.timeMs) <= 50)
+      .sort((a, b) => Math.abs(a.startTimeMs - selectedFrameMarker.timeMs) - Math.abs(b.startTimeMs - selectedFrameMarker.timeMs))
+      .slice(0, 6);
+    const calls = frameSync.calls.filter((call) => call.startTimeMs <= selectedFrameMarker.timeMs && selectedFrameMarker.timeMs - call.endTimeMs <= 50)
+      .sort((a, b) => b.endTimeMs - a.endTimeMs).slice(0, 4);
+    return { phases, calls };
+  }, [selectedFrameMarker, frameTrace, frameSync]);
 
   const runFrameDemo = () => {
     if (!tracer || !frameDemoRef.current) return;
@@ -387,6 +437,7 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
     tracer.clear();
     setSelectedId(null);
     setSelectedPhaseId(null);
+    setSelectedFrameMarkerId(null);
     const fetchUser = tracer.wrap('fetchUser', (userId: number) =>
       Promise.resolve({ id: userId, name: 'Ada Lovelace', roles: ['editor', 'reviewer'] })
     );
@@ -456,6 +507,7 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
     tracer?.clear();
     setSelectedId(null);
     setSelectedPhaseId(null);
+    setSelectedFrameMarkerId(null);
     setQuery('');
   };
 
