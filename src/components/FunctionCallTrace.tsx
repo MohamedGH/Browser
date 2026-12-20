@@ -42,6 +42,7 @@ type ViewMode = 'graph' | 'timeline' | 'loop' | 'frame';
 type SynchronizedCall = { node: TraceNode; startTimeMs: number; endTimeMs: number };
 type UnifiedFrameEntry = { id: string; label: string; start: number; end: number; row: number; color: string; node?: TraceNode; phase?: FramePhaseEvent };
 type UnifiedFrameLane = { id: string; label: string; items: UnifiedFrameEntry[]; rows: number };
+type FrameWindow = { id: string; index: number; marker: FrameBoundaryMarker; start: number; end: number; durationMs: number; phaseEvents: FramePhaseEvent[]; calls: SynchronizedCall[] };
 type PositionedNode = { node: TraceNode; x: number; y: number; depth: number };
 type GraphEdge = { from: number; to: number; x1: number; y1: number; x2: number; y2: number; relation: 'parent' | 'async' | 'trigger' };
 type TimelineItem = { node: TraceNode; lane: string; row: number; start: number; end: number };
@@ -369,6 +370,37 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
     });
     return { lanes, start, duration, markers: frameTrace.frameMarkers.filter((marker) => marker.timeMs >= start && marker.timeMs <= end) };
   }, [frameTrace, frameSync, filteredNodes, query]);
+
+  const frameWindows = useMemo(() => {
+    if (!frameTrace) return [] as FrameWindow[];
+    const begins = frameTrace.frameMarkers.filter((marker) => marker.kind === 'begin').sort((a, b) => a.timeMs - b.timeMs);
+    return begins.map((marker, index) => {
+      const nextBegin = begins[index + 1]?.timeMs ?? frameTrace.durationMs;
+      const presented = frameTrace.frameMarkers.find((item) => item.kind === 'present' && item.timeMs >= marker.timeMs && item.timeMs <= nextBegin);
+      const end = Math.max(marker.timeMs, presented?.timeMs ?? nextBegin);
+      const phaseEvents = frameTrace.phaseEvents.filter((phase) =>
+        phase.startTimeMs <= end && phase.startTimeMs + phase.durationMs >= marker.timeMs
+      );
+      const calls = frameSync.calls.filter((call) =>
+        call.startTimeMs <= end && call.endTimeMs >= marker.timeMs
+      );
+      return {
+        id: marker.id,
+        index: index + 1,
+        marker,
+        start: marker.timeMs,
+        end,
+        durationMs: Math.max(0, end - marker.timeMs),
+        phaseEvents,
+        calls
+      };
+    }).filter((frame) => frame.end >= frame.start);
+  }, [frameTrace, frameSync]);
+  const selectedFrameWindow = useMemo(() => {
+    if (!selectedFrameMarker) return null;
+    return frameWindows.filter((frame) => frame.start <= selectedFrameMarker.timeMs)
+      .sort((a, b) => b.start - a.start)[0] || null;
+  }, [frameWindows, selectedFrameMarker]);
 
   const selectedCall = useMemo(() => frameSync.calls.find((call) => call.node.id === selectedId) || null, [frameSync, selectedId]);
   const nearbyPhases = useMemo(() => {
