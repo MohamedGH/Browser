@@ -65,7 +65,8 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
     return null;
   };
   const frameKindFor = (name: string): FrameBoundaryMarker['kind'] | null => {
-    if (/^Begin(Frame|MainFrame)$/.test(name)) return 'begin';
+    if (/^BeginFrame$/.test(name)) return 'begin';
+    if (/^BeginMainFrame$/.test(name)) return 'main-begin';
     if (/^DrawFrame$/.test(name)) return 'draw';
     if (/^SubmitCompositorFrame$/.test(name)) return 'submit';
     if (/^FramePresented$/.test(name)) return 'present';
