@@ -412,6 +412,13 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
     return frameWindows.filter((frame) => frame.start <= selectedFrameMarker.timeMs)
       .sort((a, b) => b.start - a.start)[0] || null;
   }, [frameWindows, selectedFrameMarker]);
+  const frameListStart = selectedFrameWindow ? Math.max(0, Math.min(Math.max(0, frameWindows.length - 24), selectedFrameWindow.index - 12)) : 0;
+  const navigateFrame = (offset: number) => {
+    if (!frameWindows.length) return;
+    const currentIndex = selectedFrameWindow?.index ?? 1;
+    const target = frameWindows[Math.max(0, Math.min(frameWindows.length - 1, currentIndex - 1 + offset))];
+    if (target) selectFrameMarker(target.marker.id);
+  };
 
   const selectedCall = useMemo(() => frameSync.calls.find((call) => call.node.id === selectedId) || null, [frameSync, selectedId]);
   const nearbyPhases = useMemo(() => {
@@ -827,9 +834,18 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
                       <span><i className="mr-1.5 inline-block h-2 w-2 rounded-full bg-teal-500"/>Raster</span>
                       <span><i className="mr-1.5 inline-block h-2 w-2 rounded-full bg-emerald-600"/>Compositing</span>
                     </div>
-                    {frameWindows.length > 0 && <div className="flex flex-wrap gap-1.5">
-                      {frameWindows.slice(0, 24).map((frame) => <button key={frame.id} type="button" onClick={() => selectFrameMarker(frame.marker.id)} className={'rounded-md border px-2.5 py-1.5 text-left ' + (selectedFrameWindow?.id === frame.id ? 'border-violet-400 bg-violet-50 text-violet-950' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50')}><span className="block text-[10px] font-bold">Frame #{frame.index}</span><span className="font-mono text-[9px]">{formatMs(frame.durationMs)} · {frame.phaseEvents.length} phases</span></button>)}
-                      {frameWindows.length > 24 && <span className="self-center text-[9px] text-slate-400">+ {frameWindows.length - 24} frames</span>}
+                    {frameWindows.length > 0 && <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[10px] font-semibold text-slate-600">Frames observées · {frameWindows.length}</span>
+                        <div className="flex items-center gap-1.5">
+                          <button type="button" onClick={() => navigateFrame(-1)} disabled={!selectedFrameWindow || selectedFrameWindow.index <= 1} className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[9px] font-semibold text-slate-600 disabled:opacity-40">Frame précédente</button>
+                          <button type="button" onClick={() => navigateFrame(1)} disabled={!selectedFrameWindow || selectedFrameWindow.index >= frameWindows.length} className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[9px] font-semibold text-slate-600 disabled:opacity-40">Frame suivante</button>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                      {frameWindows.slice(frameListStart, frameListStart + 24).map((frame) => <button key={frame.id} type="button" onClick={() => selectFrameMarker(frame.marker.id)} className={'rounded-md border px-2.5 py-1.5 text-left ' + (selectedFrameWindow?.id === frame.id ? 'border-violet-400 bg-violet-50 text-violet-950' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50')}><span className="block text-[10px] font-bold">Frame #{frame.index}</span><span className="font-mono text-[9px]">{formatMs(frame.durationMs)} · {frame.phaseEvents.length} phases</span></button>)}
+                      {frameWindows.length > 24 && <span className="self-center text-[9px] text-slate-400">Affichage {frameListStart + 1}–{Math.min(frameListStart + 24, frameWindows.length)} sur {frameWindows.length}</span>}
+                      </div>
                     </div>}
                     <div className="flex flex-wrap gap-1.5">
                       {frameTimeline.markers.slice(0, 40).map((marker) => <button key={marker.id} type="button" onClick={() => selectFrameMarker(marker.id)} title={marker.thread + ' · ' + formatMs(marker.timeMs)} className={'rounded-md border px-2 py-1 text-[9px] font-semibold transition-colors ' + (selectedFrameMarkerId === marker.id ? 'border-violet-400 bg-violet-50 text-violet-900' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50')}><span className="font-mono">+{marker.timeMs.toFixed(2)} ms</span> · {marker.name}</button>)}
@@ -912,8 +928,8 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
                 <>
                   <div><p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Fenêtre de frame · {selectedFrameWindow.marker.name}</p><code className="mt-1 block break-all text-sm font-bold text-slate-950">Frame #{selectedFrameWindow.index}</code></div>
                   <div className="grid grid-cols-2 gap-2">
-                    <div className="rounded-lg border border-slate-200 bg-white p-2"><p className="text-[9px] text-slate-400">Début / fin</p><p className="mt-1 font-mono text-[10px] text-slate-900">{formatMs(selectedFrameWindow.start)} → {formatMs(selectedFrameWindow.end)}</p></div>
-                    <div className="rounded-lg border border-slate-200 bg-white p-2"><p className="text-[9px] text-slate-400">Durée / appels / phases</p><p className="mt-1 font-mono text-[10px] text-slate-900">{formatMs(selectedFrameWindow.durationMs)} · {selectedFrameWindow.calls.length} / {selectedFrameWindow.phaseEvents.length}</p></div>
+                    <div className="rounded-lg border border-slate-200 bg-white p-2"><p className="text-[9px] text-slate-400">Début / fin</p><p className="mt-1 font-mono text-[10px] text-slate-900">{formatMs(selectedFrameWindow.start)} → {formatMs(selectedFrameWindow.end)}</p><p className="mt-1 text-[9px] text-slate-500">Fin : {selectedFrameWindow.endReason === 'presented' ? 'FramePresented' : selectedFrameWindow.endReason === 'draw' ? 'DrawFrame' : selectedFrameWindow.endReason === 'submitted' ? 'SubmitCompositorFrame' : selectedFrameWindow.endReason === 'next-frame' ? 'BeginFrame suivant' : 'non observée'}</p></div>
+                    <div className="rounded-lg border border-slate-200 bg-white p-2"><p className="text-[9px] text-slate-400">Durée / appels / phases</p><p className="mt-1 font-mono text-[10px] text-slate-900">{selectedFrameWindow.endReason === 'unobserved' ? 'Non mesurée' : formatMs(selectedFrameWindow.durationMs)} · {selectedFrameWindow.calls.length} / {selectedFrameWindow.phaseEvents.length}</p></div>
                   </div>
                   <div className="rounded-lg border border-slate-200 bg-white p-2.5"><p className="text-[9px] font-bold uppercase tracking-wide text-slate-500">Répartition des phases</p><div className="mt-2 flex flex-wrap gap-1.5">{FRAME_PHASES.map((phase) => <span key={phase.id} className="rounded-md bg-slate-100 px-2 py-1 text-[9px] text-slate-700">{phase.label.split(' · ')[0]} · {selectedFrameWindow.phaseEvents.filter((event) => event.category === phase.id).length}</span>)}</div></div>
                   {selectedFrameWindow.calls.length > 0 && <div><p className="mb-1 text-[10px] font-bold text-slate-700">Appels dans cette fenêtre</p>{selectedFrameWindow.calls.slice(0, 8).map((call) => <button key={call.node.id} type="button" onClick={() => selectNode(call.node.id)} className="mb-1 block w-full rounded-lg border border-slate-200 bg-white p-2 text-left hover:border-violet-300"><span className="block truncate text-[10px] font-semibold text-slate-800">{call.node.name}</span><span className="font-mono text-[9px] text-slate-500">{formatMs(call.endTimeMs - call.startTimeMs)}</span></button>)}</div>}
