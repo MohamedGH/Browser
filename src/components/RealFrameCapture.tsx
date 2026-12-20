@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, AlertTriangle, Box, Clock3, Layers3, MousePointer2, RefreshCw, ScanLine } from 'lucide-react';
 import { FunctionCallTrace } from './FunctionCallTrace';
-import type { FramePhaseCategory, FramePhaseEvent, FrameTraceOverlay, RuntimeNodeTraceMarker } from '../types/frameTrace';
+import type { FrameBoundaryMarker, FramePhaseCategory, FramePhaseEvent, FrameTraceOverlay, RuntimeNodeTraceMarker } from '../types/frameTrace';
 
 type CapturedNode = {
   id: string;
@@ -45,9 +45,11 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
   const screenshots: string[] = [];
   const layers = new Map<string, TraceLayer>();
   const phaseEvents: FramePhaseEvent[] = [];
+  const frameMarkers: FrameBoundaryMarker[] = [];
+  const openPhases = new Map<string, Record<string, unknown>[]>();
   const runtimeMarkers: RuntimeNodeTraceMarker[] = [];
   const runtimeSessionIds = new Set<string>();
-  const frameNames = /^(BeginFrame|DrawFrame|FramePresented|SubmitCompositorFrame)$/;
+  const frameNames = /^(BeginFrame|BeginMainFrame|DrawFrame|FramePresented|SubmitCompositorFrame)$/;
   const startTimes = events.map((event) => Number(event.ts)).filter(Number.isFinite);
   const endTimes = events.map((event) => Number(event.ts || 0) + Number(event.dur || 0)).filter(Number.isFinite);
   const startUs = startTimes.length ? startTimes.reduce((minimum, value) => Math.min(minimum, value), Number.POSITIVE_INFINITY) : 0;
@@ -60,6 +62,31 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
     if (/RasterTask|Rasterize|RasterBuffer|TileTask/.test(name)) return 'raster';
     if (/CompositeLayers|Commit|ActivateLayerTree|DrawFrame|SubmitCompositorFrame|PrepareTiles|UpdateLayerTree|Layerize/.test(name)) return 'compositing';
     return null;
+  };
+  const frameKindFor = (name: string): FrameBoundaryMarker['kind'] | null => {
+    if (/^Begin(Frame|MainFrame)$/.test(name)) return 'begin';
+    if (/^DrawFrame$/.test(name)) return 'draw';
+    if (/^SubmitCompositorFrame$/.test(name)) return 'submit';
+    if (/^FramePresented$/.test(name)) return 'present';
+    return null;
+  };
+  const pushPhaseEvent = (event: Record<string, unknown>, startTimestampUs: number, durationUs: number, phaseCategory: FramePhaseCategory, name: string) => {
+    if (phaseEvents.length >= 1800 || durationUs <= 0) return;
+    const argsForPhase = event.args && typeof event.args === 'object' ? event.args as Record<string, unknown> : {};
+    const dataForPhase = argsForPhase.data && typeof argsForPhase.data === 'object' ? argsForPhase.data as Record<string, unknown> : argsForPhase;
+    const threadName = String(dataForPhase.thread_name || dataForPhase.threadName || (event.tid !== undefined ? 'Thread ' + event.tid : event.cat || 'Chromium'));
+    const startTimeMs = (startTimestampUs - startUs) / 1000;
+    phaseEvents.push({
+      id: String(event.pid || 'p') + '-' + String(event.tid || 't') + '-' + String(startTimestampUs) + '-' + name,
+      name,
+      category: phaseCategory,
+      startTimeMs: Number(startTimeMs.toFixed(3)),
+      durationMs: Number((durationUs / 1000).toFixed(3)),
+      thread: threadName,
+      processId: Number.isFinite(Number(event.pid)) ? Number(event.pid) : null,
+      threadId: Number.isFinite(Number(event.tid)) ? Number(event.tid) : null,
+      detail: String(dataForPhase.detail || dataForPhase.url || dataForPhase.frame || '')
+    });
   };
   const categoryFor = (name: string): string | null => {
     if (/FunctionCall|EvaluateScript|RunTask|EventDispatch|TimerFire|FireAnimationFrame|V8\.Execute|Microtask/.test(name)) return 'JavaScript / tâches';
@@ -94,20 +121,37 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
     const startMs = (Number(event.ts || 0) - startUs) / 1000;
     const category = categoryFor(name);
     const phaseCategory = phaseFor(name);
-    if (phaseCategory && durationMs > 0 && phaseEvents.length < 1800) {
-      const argsForPhase = event.args && typeof event.args === 'object' ? event.args as Record<string, unknown> : {};
-      const dataForPhase = argsForPhase.data && typeof argsForPhase.data === 'object' ? argsForPhase.data as Record<string, unknown> : argsForPhase;
-      const threadName = String(dataForPhase.thread_name || dataForPhase.threadName || (event.tid !== undefined ? 'Thread ' + event.tid : event.cat || 'Chromium'));
-      phaseEvents.push({
+    const eventPhase = String(event.ph || '');
+    const phaseKey = String(event.pid || 'p') + ':' + String(event.tid || 't') + ':' + name;
+    if (phaseCategory && eventPhase === 'B') {
+      const pending = openPhases.get(phaseKey) || [];
+      pending.push(event);
+      openPhases.set(phaseKey, pending);
+    } else if (phaseCategory && eventPhase === 'E') {
+      const pending = openPhases.get(phaseKey);
+      const beginEvent = pending?.pop();
+      if (pending && pending.length === 0) openPhases.delete(phaseKey);
+      if (beginEvent) {
+        const beginTimestamp = Number(beginEvent.ts || 0);
+        const endTimestamp = Number(event.ts || 0);
+        pushPhaseEvent(beginEvent, beginTimestamp, Math.max(0, endTimestamp - beginTimestamp), phaseCategory, name);
+      }
+    } else if (phaseCategory && durationMs > 0) {
+      pushPhaseEvent(event, Number(event.ts || 0), Number(event.dur || 0), phaseCategory, name);
+    }
+    const markerKind = frameKindFor(name);
+    if (markerKind && frameMarkers.length < 500) {
+      const argsForMarker = event.args && typeof event.args === 'object' ? event.args as Record<string, unknown> : {};
+      const dataForMarker = argsForMarker.data && typeof argsForMarker.data === 'object' ? argsForMarker.data as Record<string, unknown> : argsForMarker;
+      const threadName = String(dataForMarker.thread_name || dataForMarker.threadName || (event.tid !== undefined ? 'Thread ' + event.tid : event.cat || 'Chromium'));
+      frameMarkers.push({
         id: String(event.pid || 'p') + '-' + String(event.tid || 't') + '-' + String(event.ts || 0) + '-' + name,
         name,
-        category: phaseCategory,
-        startTimeMs: Number(startMs.toFixed(3)),
-        durationMs: Number(durationMs.toFixed(3)),
+        timeMs: Number(startMs.toFixed(3)),
         thread: threadName,
         processId: Number.isFinite(Number(event.pid)) ? Number(event.pid) : null,
         threadId: Number.isFinite(Number(event.tid)) ? Number(event.tid) : null,
-        detail: String(dataForPhase.detail || dataForPhase.url || dataForPhase.frame || '')
+        kind: markerKind
       });
     }
     const markerText = traceStrings(event).join(' ');
@@ -183,7 +227,8 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
     sourceName,
     eventCount: events.length,
     durationMs: Math.max(0, (endUs - startUs) / 1000),
-    phaseEvents,
+    phaseEvents: phaseEvents.sort((a, b) => a.startTimeMs - b.startTimeMs),
+    frameMarkers: frameMarkers.sort((a, b) => a.timeMs - b.timeMs),
     runtimeMarkers,
     runtimeSessionIds: Array.from(runtimeSessionIds),
     stages: Array.from(totals.entries()).map(([label, value]) => ({ label, durationMs: Number(value.durationMs.toFixed(3)), count: value.count })),
