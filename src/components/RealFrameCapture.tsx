@@ -58,10 +58,10 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
 
   const phaseFor = (name: string): FramePhaseCategory | null => {
     if (/Recalculate\s*Style|UpdateLayoutTree|StyleRecalc|ScheduleStyleRecalculation/.test(name)) return 'style';
-    if (/^Layout$|LayoutTreeUpdate|PerformLayout/.test(name)) return 'layout';
-    if (/^Paint$|PaintImage|PaintArtifact|PrePaint|PaintLayer/.test(name)) return 'paint';
-    if (/RasterTask|Rasterize|RasterBuffer|TileTask/.test(name)) return 'raster';
-    if (/CompositeLayers|Commit|ActivateLayerTree|DrawFrame|SubmitCompositorFrame|PrepareTiles|UpdateLayerTree|Layerize/.test(name)) return 'compositing';
+    if (/^Layout$|LayoutTreeUpdate|PerformLayout|LayoutNG|LayoutUpdate/.test(name)) return 'layout';
+    if (/^Paint$|PaintImage|PaintArtifact|PrePaint|PaintLayer|PaintOpBuffer|RecordPaint/.test(name)) return 'paint';
+    if (/RasterTask|RasterizerTask|Rasterize|RasterBuffer|TileTask/.test(name)) return 'raster';
+    if (/CompositeLayers|Commit|ActivateLayerTree|DrawFrame|SubmitCompositorFrame|PrepareTiles|UpdateLayerTree|Layerize|BeginImplFrame|UpdateActiveTree|CommitToPendingTree|DrawAndSwap|SwapBuffers/.test(name)) return 'compositing';
     return null;
   };
   const frameKindFor = (name: string): FrameBoundaryMarker['kind'] | null => {
@@ -227,6 +227,23 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
     }
   });
 
+  const phaseStageLabels: Record<FramePhaseCategory, string> = {
+    style: 'Recalcul des styles',
+    layout: 'Layout',
+    paint: 'Paint',
+    raster: 'Rasterisation',
+    compositing: 'Composition / commit'
+  };
+  const phaseStageTotals = new Map<FramePhaseCategory, { durationMs: number; count: number }>();
+  phaseEvents.forEach((phase) => {
+    const current = phaseStageTotals.get(phase.category) || { durationMs: 0, count: 0 };
+    current.durationMs += phase.durationMs;
+    current.count += 1;
+    phaseStageTotals.set(phase.category, current);
+  });
+  const stageTotals = new Map(totals);
+  phaseStageTotals.forEach((value, category) => stageTotals.set(phaseStageLabels[category], value));
+
   return {
     sourceName,
     eventCount: events.length,
@@ -235,7 +252,7 @@ function parseDevtoolsTrace(source: string, sourceName: string): DevtoolsTraceRe
     frameMarkers: frameMarkers.sort((a, b) => a.timeMs - b.timeMs),
     runtimeMarkers,
     runtimeSessionIds: Array.from(runtimeSessionIds),
-    stages: Array.from(totals.entries()).map(([label, value]) => ({ label, durationMs: Number(value.durationMs.toFixed(3)), count: value.count })),
+    stages: Array.from(stageTotals.entries()).map(([label, value]) => ({ label, durationMs: Number(value.durationMs.toFixed(3)), count: value.count })),
     paintRegions,
     layers: Array.from(layers.values()).slice(0, 200),
     screenshots,
