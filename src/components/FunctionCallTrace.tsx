@@ -42,7 +42,7 @@ type ViewMode = 'graph' | 'timeline' | 'loop' | 'frame';
 type SynchronizedCall = { node: TraceNode; startTimeMs: number; endTimeMs: number };
 type UnifiedFrameEntry = { id: string; label: string; start: number; end: number; row: number; color: string; node?: TraceNode; phase?: FramePhaseEvent };
 type UnifiedFrameLane = { id: string; label: string; items: UnifiedFrameEntry[]; rows: number };
-type FrameWindow = { id: string; index: number; marker: FrameBoundaryMarker; start: number; end: number; durationMs: number; phaseEvents: FramePhaseEvent[]; calls: SynchronizedCall[] };
+type FrameWindow = { id: string; index: number; marker: FrameBoundaryMarker; start: number; end: number; endReason: 'presented' | 'draw' | 'submitted' | 'next-frame' | 'unobserved'; durationMs: number; phaseEvents: FramePhaseEvent[]; calls: SynchronizedCall[] };
 type PositionedNode = { node: TraceNode; x: number; y: number; depth: number };
 type GraphEdge = { from: number; to: number; x1: number; y1: number; x2: number; y2: number; relation: 'parent' | 'async' | 'trigger' };
 type TimelineItem = { node: TraceNode; lane: string; row: number; start: number; end: number };
@@ -375,9 +375,19 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
     if (!frameTrace) return [] as FrameWindow[];
     const begins = frameTrace.frameMarkers.filter((marker) => marker.kind === 'begin').sort((a, b) => a.timeMs - b.timeMs);
     return begins.map((marker, index) => {
-      const nextBegin = begins[index + 1]?.timeMs ?? frameTrace.durationMs;
-      const presented = frameTrace.frameMarkers.find((item) => item.kind === 'present' && item.timeMs >= marker.timeMs && item.timeMs <= nextBegin);
-      const end = Math.max(marker.timeMs, presented?.timeMs ?? nextBegin);
+      const nextBegin = begins[index + 1]?.timeMs;
+      const limit = nextBegin ?? frameTrace.durationMs;
+      const candidates = frameTrace.frameMarkers.filter((item) =>
+        item.timeMs > marker.timeMs && item.timeMs <= limit && ['present', 'draw', 'submit'].includes(item.kind)
+      );
+      const endMarker = candidates.find((item) => item.kind === 'present')
+        || candidates.find((item) => item.kind === 'draw')
+        || candidates.find((item) => item.kind === 'submit')
+        || null;
+      const endReason: FrameWindow['endReason'] = endMarker
+        ? endMarker.kind === 'present' ? 'presented' : endMarker.kind === 'draw' ? 'draw' : 'submitted'
+        : nextBegin !== undefined ? 'next-frame' : 'unobserved';
+      const end = endMarker?.timeMs ?? nextBegin ?? marker.timeMs;
       const phaseEvents = frameTrace.phaseEvents.filter((phase) =>
         phase.startTimeMs <= end && phase.startTimeMs + phase.durationMs >= marker.timeMs
       );
@@ -390,11 +400,12 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
         marker,
         start: marker.timeMs,
         end,
+        endReason,
         durationMs: Math.max(0, end - marker.timeMs),
         phaseEvents,
         calls
       };
-    }).filter((frame) => frame.end >= frame.start);
+    });
   }, [frameTrace, frameSync]);
   const selectedFrameWindow = useMemo(() => {
     if (!selectedFrameMarker) return null;
@@ -907,7 +918,7 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
                   <div className="rounded-lg border border-slate-200 bg-white p-2.5"><p className="text-[9px] font-bold uppercase tracking-wide text-slate-500">Répartition des phases</p><div className="mt-2 flex flex-wrap gap-1.5">{FRAME_PHASES.map((phase) => <span key={phase.id} className="rounded-md bg-slate-100 px-2 py-1 text-[9px] text-slate-700">{phase.label.split(' · ')[0]} · {selectedFrameWindow.phaseEvents.filter((event) => event.category === phase.id).length}</span>)}</div></div>
                   {selectedFrameWindow.calls.length > 0 && <div><p className="mb-1 text-[10px] font-bold text-slate-700">Appels dans cette fenêtre</p>{selectedFrameWindow.calls.slice(0, 8).map((call) => <button key={call.node.id} type="button" onClick={() => selectNode(call.node.id)} className="mb-1 block w-full rounded-lg border border-slate-200 bg-white p-2 text-left hover:border-violet-300"><span className="block truncate text-[10px] font-semibold text-slate-800">{call.node.name}</span><span className="font-mono text-[9px] text-slate-500">{formatMs(call.endTimeMs - call.startTimeMs)}</span></button>)}</div>}
                   {selectedFrameWindow.phaseEvents.length > 0 && <div><p className="mb-1 text-[10px] font-bold text-slate-700">Phases dans cette fenêtre</p>{selectedFrameWindow.phaseEvents.slice(0, 10).map((phase) => <button key={phase.id} type="button" onClick={() => selectPhase(phase.id)} className="mb-1 block w-full rounded-lg border border-slate-200 bg-white p-2 text-left hover:border-violet-300"><span className="block truncate text-[10px] font-semibold text-slate-800">{phase.name}</span><span className="text-[9px] text-slate-500">{phase.thread} · {formatMs(phase.durationMs)}</span></button>)}</div>}
-                  <p className="text-[9px] leading-relaxed text-slate-500">Fenêtre temporelle entre BeginFrame et FramePresented, ou le BeginFrame suivant si la présentation n’est pas présente. Les opérations multi-threads peuvent chevaucher cette fenêtre et ne sont pas toutes causalement liées à un seul appel.</p>
+                  <p className="text-[9px] leading-relaxed text-slate-500">Fenêtre mesurée entre BeginFrame et la borne observée (FramePresented, DrawFrame, SubmitCompositorFrame ou BeginFrame suivant). Si aucune borne n’est disponible, sa durée n’est pas inventée. Les opérations multi-threads peuvent se chevaucher.</p>
                   <button type="button" onClick={() => setSelectedFrameMarkerId(null)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-[10px] font-semibold text-slate-600 hover:bg-slate-100">Désélectionner la frame</button>
                 </>
               ) : selectedFrameMarker ? (
