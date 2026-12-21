@@ -412,6 +412,24 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
     return frameWindows.filter((frame) => frame.start <= selectedFrameMarker.timeMs)
       .sort((a, b) => b.start - a.start)[0] || null;
   }, [frameWindows, selectedFrameMarker]);
+  const frameBuildSteps = useMemo(() => {
+    if (!frameTrace) return [];
+    const phases = selectedFrameWindow?.phaseEvents ?? frameTrace.phaseEvents;
+    const calls = selectedFrameWindow?.calls ?? frameSync.calls;
+    const markers = selectedFrameWindow ? frameTrace.frameMarkers.filter((m) => m.timeMs >= selectedFrameWindow.start && m.timeMs <= selectedFrameWindow.end) : frameTrace.frameMarkers;
+    const count = (category: FramePhaseCategory) => phases.filter((event) => event.category === category).length;
+    const sample = (category: FramePhaseCategory) => phases.find((event) => event.category === category);
+    const boundary = (kind: FrameBoundaryMarker['kind']) => markers.find((marker) => marker.kind === kind);
+    return [
+      { id: 'dom', title: '1. DOM & JavaScript', desc: 'Le script modifie le DOM et les styles', count: calls.length, observed: calls.length > 0, evidence: calls[0]?.node.name ?? 'Aucun appel aligné', thread: 'JavaScript', visual: 'dom' },
+      { id: 'style', title: '2. Calcul des styles', desc: 'Cascade CSS, héritage et styles calculés', count: count('style'), observed: count('style') > 0, evidence: sample('style')?.name ?? 'Style non observé', thread: sample('style')?.thread ?? 'Thread non observé', visual: 'style' },
+      { id: 'layout', title: '3. Layout', desc: 'Positions et dimensions des boîtes', count: count('layout'), observed: count('layout') > 0, evidence: sample('layout')?.name ?? 'Layout non observé', thread: sample('layout')?.thread ?? 'Thread non observé', visual: 'layout' },
+      { id: 'paint', title: '4. Paint', desc: 'Commandes de dessin et zones à repeindre', count: count('paint'), observed: count('paint') > 0, evidence: sample('paint')?.name ?? 'Paint non observé', thread: sample('paint')?.thread ?? 'Thread non observé', visual: 'paint' },
+      { id: 'raster', title: '5. Rasterisation', desc: 'Conversion des commandes en pixels / tuiles', count: count('raster'), observed: count('raster') > 0, evidence: sample('raster')?.name ?? 'Raster non observé', thread: sample('raster')?.thread ?? 'Thread non observé', visual: 'raster' },
+      { id: 'compositing', title: '6. Composition', desc: 'Assemblage des surfaces et couches', count: count('compositing'), observed: count('compositing') > 0, evidence: sample('compositing')?.name ?? 'Composition non observée', thread: sample('compositing')?.thread ?? 'Thread non observé', visual: 'compositing' },
+      { id: 'present', title: '7. Présentation', desc: 'La frame est présentée à l’écran', count: boundary('present') ? 1 : 0, observed: !!boundary('present'), evidence: boundary('present')?.name ?? boundary('draw')?.name ?? boundary('submit')?.name ?? 'FramePresented non observé', thread: boundary('present')?.thread ?? boundary('draw')?.thread ?? boundary('submit')?.thread ?? 'Borne non observée', visual: 'present' }
+    ];
+  }, [frameTrace, frameSync, selectedFrameWindow]);
   const frameListStart = selectedFrameWindow ? Math.max(0, Math.min(Math.max(0, frameWindows.length - 24), selectedFrameWindow.index - 12)) : 0;
   const navigateFrame = (offset: number) => {
     if (!frameWindows.length) return;
@@ -822,6 +840,27 @@ export const FunctionCallTrace: React.FC<FunctionCallTraceProps> = ({ frameTrace
                   </div>}
                   {frameTrace && frameSync.sessionMatches && frameTrace.phaseEvents.length === 0 && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-[11px] text-amber-900">Les appels JavaScript sont synchronisés ({frameSync.matchedMarkerCount} nœuds), mais cette trace ne contient aucun événement Style, Layout, Paint, Raster ou Compositing exploitable. Vérifiez les catégories capturées dans DevTools Performance.</div>}
                   {frameTrace && frameSync.sessionMatches && frameTrace.phaseEvents.length > 0 && frameTimeline && <>
+                  {frameTrace && frameSync.sessionMatches && frameBuildSteps.length > 0 && (
+                    <section className="rounded-2xl border border-sky-200 bg-white p-3 sm:p-4 space-y-3" aria-label="Étapes visuelles de construction d'une frame">
+                      <div className="flex flex-wrap items-start justify-between gap-2"><div><h4 className="text-sm font-bold text-slate-950">Anatomie visuelle d’une frame</h4><p className="mt-1 text-[10px] text-slate-500">Schéma de chaque étape ; les compteurs et états proviennent de la trace importée.</p></div><span className="rounded-full bg-slate-100 px-2.5 py-1 text-[9px] font-semibold text-slate-600">{selectedFrameWindow ? 'Frame #' + selectedFrameWindow.index : 'Toute la trace'}</span></div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
+                        {frameBuildSteps.map((step, index) => <article key={step.id} className={'min-w-0 overflow-hidden rounded-xl border p-3 ' + (step.observed ? 'border-emerald-200 bg-emerald-50/30' : 'border-slate-200 bg-slate-50/70')}>
+                          <div className="flex items-start justify-between gap-2"><p className="text-[11px] font-bold text-slate-900">{step.title}</p><span className={'shrink-0 rounded-full px-1.5 py-0.5 text-[8px] font-bold ' + (step.observed ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600')}>{step.observed ? 'Observé' : 'Non observé'}</span></div>
+                          <div className="my-3 flex h-24 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white p-2" role="img" aria-label={'Schéma : ' + step.title}>
+                            {step.visual === 'dom' && <><div className="flex flex-col items-center gap-1"><span className="rounded border border-violet-300 bg-violet-50 px-3 py-1 text-[8px]">document</span><span className="h-2 border-l border-slate-400"/><div className="flex gap-1"><span className="rounded border bg-sky-50 px-2 py-2 text-[8px]">div</span><span className="rounded border-2 border-cyan-500 bg-cyan-50 px-2 py-2 text-[8px]">élément</span><span className="rounded border bg-slate-50 px-2 py-2 text-[8px]">div</span></div></div></>}
+                            {step.visual === 'style' && <><div className="space-y-1 rounded border bg-slate-50 p-2 text-[8px]"><p>CSS rules</p><p className="text-pink-600">color: blue;</p><p className="text-pink-600">padding: 12px;</p></div><span className="text-slate-400">→</span><div className="rounded-lg border-2 border-pink-400 bg-pink-100 px-4 py-4 text-[8px]">computed</div></>}
+                            {step.visual === 'layout' && <div className="rounded border-2 border-sky-500 bg-sky-100 p-2"><div className="flex h-12 w-28 items-center justify-center border border-dashed border-sky-700 bg-white text-[8px] text-sky-900">width × height</div><div className="mt-1 flex justify-between text-[7px] text-sky-700"><span>x: 120</span><span>y: 48</span></div></div>}
+                            {step.visual === 'paint' && <div className="relative h-16 w-32 rounded border border-amber-400 bg-amber-50"><div className="absolute left-3 top-3 h-7 w-10 rounded bg-amber-300"/><div className="absolute right-3 top-3 h-7 w-7 rounded-full bg-orange-400"/><div className="absolute bottom-1 left-3 right-3 h-1 rounded bg-amber-600"/></div>}
+                            {step.visual === 'raster' && <div className="grid grid-cols-4 gap-1">{Array.from({length:12},(_,i)=><span key={i} className={'h-5 w-5 rounded-sm border border-teal-600 ' + ([1,5,6,10].includes(i)?'bg-teal-500':'bg-teal-100')}/>)}</div>}
+                            {step.visual === 'compositing' && <div className="relative h-16 w-36"><div className="absolute bottom-0 left-1 h-10 w-24 rounded border border-emerald-700 bg-emerald-100"/><div className="absolute bottom-2 left-5 h-10 w-24 rounded border border-emerald-700 bg-emerald-200"/><div className="absolute bottom-4 left-9 h-10 w-24 rounded border-2 border-emerald-700 bg-emerald-300"/></div>}
+                            {step.visual === 'present' && <div className="rounded-lg border-2 border-emerald-600 bg-emerald-50 p-2"><div className="flex h-12 w-28 items-center justify-center rounded bg-emerald-200 text-lg font-bold text-emerald-800">✓</div><div className="mx-auto mt-1 h-1 w-10 rounded bg-slate-400"/></div>}
+                          </div>
+                          <p className="min-h-8 text-[9px] leading-relaxed text-slate-600">{step.desc}</p><div className="mt-2 flex items-center justify-between gap-2"><span className="font-mono text-[10px] font-bold text-slate-900">{step.count} événement(s)</span><span className="text-[8px] text-slate-400">{index + 1}/7</span></div><p className="mt-1 truncate text-[9px] font-semibold text-slate-700" title={step.evidence}>{step.evidence}</p><p className="mt-0.5 truncate text-[8px] text-slate-400" title={step.thread}>{step.thread}</p>
+                        </article>)}
+                      </div>
+                      <p className="text-[9px] leading-relaxed text-slate-500">Les vignettes sont des schémas pédagogiques, pas des captures internes du GPU. « Non observé » signifie que l’événement manque dans l’export ou la fenêtre sélectionnée ; certaines étapes peuvent être regroupées, omises ou exécutées en parallèle.</p>
+                    </section>
+                  )}
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
                       <div className="rounded-lg border border-slate-100 bg-slate-50 p-3"><p className="text-[9px] text-slate-500">Appels JavaScript alignés</p><p className="mt-1 font-mono text-xl font-bold text-slate-950">{frameSync.matchedMarkerCount}</p></div>
                       <div className="rounded-lg border border-slate-100 bg-slate-50 p-3"><p className="text-[9px] text-slate-500">Événements de rendu</p><p className="mt-1 font-mono text-xl font-bold text-slate-950">{frameTrace.phaseEvents.length}</p></div>
